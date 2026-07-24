@@ -37,8 +37,11 @@ export function AddTransactionDialog({
           software keyboard shows up, at which point DialogContent's own
           `centeredOnMobile` fallback switches it to the standard
           top-anchored/drag-to-dismiss sheet — see useKeyboardVisible in
-          ui/dialog.tsx. */}
-      <DialogContent centeredOnMobile>
+          ui/dialog.tsx. onOpenAutoFocus is suppressed so Radix's default
+          focus target (the first focusable element, i.e. the date button)
+          doesn't win a race against TransactionForm's own "focus + select
+          Title on mount" effect (see there). */}
+      <DialogContent centeredOnMobile onOpenAutoFocus={e => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Add expense</DialogTitle>
         </DialogHeader>

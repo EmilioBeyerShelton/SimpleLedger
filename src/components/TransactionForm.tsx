@@ -102,6 +102,22 @@ export function TransactionForm({
   const [showMore, setShowMore] = useState(!!(initial && initial.groupId));
   const [error, setError] = useState('');
   const dateInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  // Add mode only: focus + select the Title field as soon as the form
+  // mounts (i.e. every time the Add dialog opens — Radix unmounts Dialog
+  // content on close, so this runs fresh each time). Editing skips this;
+  // an existing transaction's title isn't the first thing worth touching.
+  // AddTransactionDialog pairs this with `onOpenAutoFocus={e =>
+  // e.preventDefault()}` so Radix's own default focus target doesn't steal
+  // focus back before/after this runs.
+  useEffect(() => {
+    if (!isEdit) {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Tracks which picker's "add new account" trigger was used, and what was
   // typed there (see AccountPicker's onAddNew), so the "Add account" dialog
@@ -321,6 +337,31 @@ export function TransactionForm({
           />
         </button>
 
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="f-title">Title</Label>
+          <Input
+            id="f-title"
+            ref={titleInputRef}
+            placeholder="e.g. Groceries"
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="f-amount">Amount</Label>
+          <Input
+            id="f-amount"
+            type="number"
+            step="0.01"
+            min="0"
+            inputMode="decimal"
+            placeholder="0.00"
+            value={amount}
+            onChange={e => setAmount(e.target.value)}
+          />
+        </div>
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="f-from">From account</Label>
@@ -364,30 +405,6 @@ export function TransactionForm({
               </div>
             )}
           </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="f-title">Title</Label>
-          <Input
-            id="f-title"
-            placeholder="e.g. Groceries"
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="f-amount">Amount</Label>
-          <Input
-            id="f-amount"
-            type="number"
-            step="0.01"
-            min="0"
-            inputMode="decimal"
-            placeholder="0.00"
-            value={amount}
-            onChange={e => setAmount(e.target.value)}
-          />
         </div>
 
         <div className="flex flex-col gap-1.5">
