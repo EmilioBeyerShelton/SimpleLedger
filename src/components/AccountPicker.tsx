@@ -4,12 +4,21 @@
 // match reverts. Kept as a hand-rolled combobox (rather than the shadcn
 // Command/Popover pair) to preserve the exact behavior of the original —
 // notably the mousedown-before-blur trick for touch/mobile reliability.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Account } from '@/types/ledger';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
+
+// Mobile breakpoint check, matching Tailwind's default `md` (768px) and
+// ui/dialog.tsx's own `isDesktopViewport()` — gates the scroll-into-view
+// behavior below to mobile, where a software keyboard can plausibly cover
+// the input/list; desktop has no keyboard-driven viewport shrinkage to
+// account for, and its dropdown already fits comfortably.
+function isMobileViewport(): boolean {
+  return typeof window !== 'undefined' && !window.matchMedia('(min-width: 768px)').matches;
+}
 
 interface AccountPickerProps {
   accounts: Account[];
@@ -38,11 +47,34 @@ export function AccountPicker({
 }: AccountPickerProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const acc = accounts.find(a => a.id === value);
     setQuery(acc ? acc.title : '');
   }, [value, accounts]);
+
+  // Mobile only: opening the picker can leave the input — and especially
+  // the suggestion list below it — underneath the software keyboard once
+  // it animates in, since nothing here is `position: fixed`/anchored the
+  // way a native picker would be. Scrolls the input+list wrapper into view
+  // as soon as it opens, then again once the keyboard finishes resizing
+  // the visual viewport (the first call typically runs before that resize
+  // has happened yet, so it can undershoot). `block: 'nearest'` on the
+  // wrapper — input first, list second within it — means the input's own
+  // visibility wins whenever the whole wrapper doesn't fit: the browser
+  // brings the near (top) edge into view first, so the list only shows as
+  // much of itself as fits without pushing the input back out of view.
+  useEffect(() => {
+    if (!open || !isMobileViewport()) return;
+    function scrollIntoView() {
+      containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    scrollIntoView();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', scrollIntoView);
+    return () => vv?.removeEventListener('resize', scrollIntoView);
+  }, [open]);
 
   const q = query.trim().toLowerCase();
   const filtered = q
@@ -85,7 +117,7 @@ export function AccountPicker({
 
   return (
     <div className="flex items-center gap-1.5">
-      <div className="relative flex-1">
+      <div ref={containerRef} className="relative flex-1">
         <Input
           type="text"
           id={inputId}
@@ -100,7 +132,7 @@ export function AccountPicker({
           onBlur={handleBlur}
         />
         {open && (
-          <div className="absolute z-40 mt-1 max-h-64 w-full overflow-y-auto rounded-md border bg-popover shadow-md">
+          <div className="absolute z-40 mt-1 max-h-64 w-full overflow-y-auto rounded-md border bg-popover shadow-md md:max-h-96">
             {allowClear && (
               <div
                 className="cursor-pointer px-3 py-2 text-sm text-muted-foreground hover:bg-accent"
