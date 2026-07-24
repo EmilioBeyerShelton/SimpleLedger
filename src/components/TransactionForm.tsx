@@ -2,17 +2,21 @@
 // earlier ExpenseForm.tsx) — the add/edit transaction form, shared by the
 // Transactions page's "Add" dialog and its row-edit dialog.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Account, Group, Settings, Transaction, TransactionFormPayload } from '@/types/ledger';
+import type { Account, AccountFormPayload, Group, Settings, Transaction, TransactionFormPayload } from '@/types/ledger';
 import { todayStr, formatDate, splitEqually, accountName } from '@/lib/utils/ledger';
 import { buildTitleAccountModel, suggestToAccount, rankToAccounts } from '@/lib/utils/classifyAccount';
+import { useLedgerStore } from '@/store/useLedgerStore';
 import { AccountPicker } from '@/components/AccountPicker';
+import { AccountForm } from '@/components/AccountForm';
 import { PhotoPicker } from '@/components/PhotoPicker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Calendar } from 'lucide-react';
+import { toast } from 'sonner';
 
 const FALLBACK_FROM_ID = 'assets.bank_accounts.checkings';
 
@@ -64,6 +68,21 @@ export function TransactionForm({ accounts, groups, settings, transactions, init
   const [showMore, setShowMore] = useState(!!(initial && initial.groupId));
   const [error, setError] = useState('');
   const dateInputRef = useRef<HTMLInputElement>(null);
+
+  // Tracks which picker's "add new account" trigger was used, and what was
+  // typed there (see AccountPicker's onAddNew), so the "Add account" dialog
+  // below knows both which field to auto-fill once the new account is
+  // saved, and what to pre-fill its own Title field with.
+  const [addAccountRequest, setAddAccountRequest] = useState<{ field: 'from' | 'to'; hint: string } | null>(null);
+  const saveAccount = useLedgerStore(s => s.saveAccount);
+
+  function handleAddAccountSave(payload: AccountFormPayload) {
+    saveAccount(payload);
+    if (addAccountRequest?.field === 'from') setFrom(payload.id);
+    else if (addAccountRequest?.field === 'to') handleToChange(payload.id);
+    setAddAccountRequest(null);
+    toast('Account added.');
+  }
 
   // "To" account auto-suggestion, from previous transactions with a
   // similar title (see lib/utils/classifyAccount.ts). Never runs while
@@ -193,6 +212,14 @@ export function TransactionForm({ accounts, groups, settings, transactions, init
   const selectedGroup = groupId ? groups.find(g => g.id === Number(groupId)) : null;
 
   return (
+    // Fragment, not just the <form> — the "add account" Dialog below has to
+    // be a sibling of it, not a descendant. Radix renders Dialog content
+    // through a portal (so there's no actual nested-<form> HTML either
+    // way), but submit is a bubbling event and React replays bubbling along
+    // the component tree across portals: if AccountForm's own <form> were
+    // nested inside this one, submitting it would also bubble up and fire
+    // this form's onSubmit, incorrectly saving the transaction too.
+    <>
     <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
       {/* Date reads like a heading, not a form field: subtle text (not an
           input box) with a calendar icon, but it's still the real date
@@ -219,11 +246,25 @@ export function TransactionForm({ accounts, groups, settings, transactions, init
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="f-from">From account</Label>
-          <AccountPicker inputId="f-from" accounts={accounts} value={from} onChange={setFrom} placeholder="Type or pick an account" />
+          <AccountPicker
+            inputId="f-from"
+            accounts={accounts}
+            value={from}
+            onChange={setFrom}
+            placeholder="Type or pick an account"
+            onAddNew={hint => setAddAccountRequest({ field: 'from', hint })}
+          />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="f-to">To account</Label>
-          <AccountPicker inputId="f-to" accounts={accounts} value={to} onChange={handleToChange} placeholder="Type or pick an account" />
+          <AccountPicker
+            inputId="f-to"
+            accounts={accounts}
+            value={to}
+            onChange={handleToChange}
+            placeholder="Type or pick an account"
+            onAddNew={hint => setAddAccountRequest({ field: 'to', hint })}
+          />
           {suggestion && suggestion.accountId === to && (
             <span className="text-xs text-muted-foreground">Suggested from previous expenses — pick a different account to override.</span>
           )}
@@ -310,6 +351,20 @@ export function TransactionForm({ accounts, groups, settings, transactions, init
         </div>
       </div>
     </form>
+
+    <Dialog open={addAccountRequest !== null} onOpenChange={open => !open && setAddAccountRequest(null)}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Add account</DialogTitle></DialogHeader>
+        <AccountForm
+          accounts={accounts}
+          isDefault={false}
+          initialTitle={addAccountRequest?.hint ?? ''}
+          onSave={handleAddAccountSave}
+          onCancel={() => setAddAccountRequest(null)}
+        />
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 

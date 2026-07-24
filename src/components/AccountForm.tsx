@@ -1,8 +1,8 @@
 // Port of js/components/AccountForm.js — shared by "+ Add account" and the
 // accounts list's edit dialog.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Account, AccountFormPayload } from '@/types/ledger';
-import { normalizeAccountId } from '@/lib/utils/ledger';
+import { normalizeAccountId, suggestAccountPaths } from '@/lib/utils/ledger';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -11,18 +11,41 @@ import { Checkbox } from '@/components/ui/checkbox';
 interface AccountFormProps {
   accounts: Account[];
   initial?: Account | null;
+  /** Pre-fills the Title field for a brand-new account — e.g. when this
+   * form is opened from an account picker's "Add <text> as a new account"
+   * trigger (see AccountPicker.tsx / TransactionForm.tsx). Ignored once
+   * `initial` is set (editing an existing account takes its title, not
+   * this hint). */
+  initialTitle?: string;
   isDefault: boolean;
   onSave: (payload: AccountFormPayload) => void;
   onCancel: () => void;
   onDelete?: () => void;
 }
 
-export function AccountForm({ accounts, initial, isDefault, onSave, onCancel, onDelete }: AccountFormProps) {
+export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave, onCancel, onDelete }: AccountFormProps) {
   const isEdit = !!initial;
-  const [title, setTitle] = useState(initial ? initial.title : '');
+  const [title, setTitle] = useState(initial ? initial.title : (initialTitle ?? ''));
   const [idText, setIdText] = useState(initial ? initial.id : '');
   const [makeDefault, setMakeDefault] = useState(!!isDefault);
   const [error, setError] = useState('');
+  const [pathOpen, setPathOpen] = useState(false);
+
+  // Depth-scoped path suggestions (see suggestAccountPaths' own comment) —
+  // recomputed as the user types, so the list always matches only the
+  // segment currently being typed.
+  const pathSuggestions = useMemo(() => suggestAccountPaths(accounts, idText), [accounts, idText]);
+
+  function selectPathSuggestion(path: string) {
+    setIdText(path);
+    setPathOpen(false);
+  }
+
+  function handlePathBlur() {
+    // Same trick as AccountPicker: delay the close so a click on a
+    // suggestion (which blurs the input first) still registers.
+    setTimeout(() => setPathOpen(false), 120);
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,7 +71,30 @@ export function AccountForm({ accounts, initial, isDefault, onSave, onCancel, on
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="a-id">Path</Label>
-        <Input id="a-id" placeholder="e.g. expenses.groceries.edeka" value={idText} onChange={e => setIdText(e.target.value)} />
+        <div className="relative">
+          <Input
+            id="a-id"
+            placeholder="e.g. expenses.groceries.edeka"
+            value={idText}
+            autoComplete="off"
+            onFocus={() => setPathOpen(true)}
+            onChange={e => { setIdText(e.target.value); setPathOpen(true); }}
+            onBlur={handlePathBlur}
+          />
+          {pathOpen && pathSuggestions.length > 0 && (
+            <div className="absolute z-40 mt-1 max-h-48 w-full overflow-y-auto rounded-md border bg-popover shadow-md">
+              {pathSuggestions.map(p => (
+                <div
+                  key={p}
+                  className="cursor-pointer px-3 py-2 text-sm hover:bg-accent"
+                  onMouseDown={e => { e.preventDefault(); selectPathSuggestion(p); }}
+                >
+                  {p}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <label className="flex items-center gap-2 text-sm">
