@@ -16,9 +16,22 @@ export function defaultData(): LedgerData {
     settings: {
       defaultAccountId: 'assets.bank_accounts.checkings',
       hasSeenWelcome: false,
-      isDemoData: false
+      isDemoData: false,
+      mainCurrency: '€',
+      baseAssetAccountId: null,
+      accountChipCounts: {}
     }
   };
+}
+
+function sanitizeAccountChipCounts(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Number(value);
+    if (key && Number.isFinite(n) && n > 0) out[key] = n;
+  }
+  return out;
 }
 
 function slugify(s: unknown): string {
@@ -42,7 +55,10 @@ export function normalize(parsed: unknown): LedgerData {
   function uniqueId(candidate: string): string {
     let id = candidate;
     let n = 2;
-    while (seenIds.has(id)) { id = candidate + '_' + n; n++; }
+    while (seenIds.has(id)) {
+      id = candidate + '_' + n;
+      n++;
+    }
     seenIds.add(id);
     return id;
   }
@@ -82,7 +98,10 @@ export function normalize(parsed: unknown): LedgerData {
           photo: typeof t.photo === 'string' && t.photo ? t.photo : null,
           legacyGroupId: t.groupId != null && t.groupId !== '' ? Number(t.groupId) : null,
           legacySplits: Array.isArray(t.splits)
-            ? t.splits.map((s: any) => ({ member: String(s.member || ''), amount: Number(s.amount) || 0 }))
+            ? t.splits.map((s: any) => ({
+                member: String(s.member || ''),
+                amount: Number(s.amount) || 0
+              }))
             : null
         }))
     : [];
@@ -96,7 +115,10 @@ export function normalize(parsed: unknown): LedgerData {
           id: Number(g.id),
           name: String(g.name || ''),
           members: Array.isArray(g.members) ? g.members.map(String) : [],
-          budget: g.budget != null && g.budget !== '' && !Number.isNaN(Number(g.budget)) ? Number(g.budget) : null
+          budget:
+            g.budget != null && g.budget !== '' && !Number.isNaN(Number(g.budget))
+              ? Number(g.budget)
+              : null
         }))
     : [];
   const groupIds = new Set(groups.map((g: any) => g.id));
@@ -112,7 +134,10 @@ export function normalize(parsed: unknown): LedgerData {
         const transactionId = Number(gt.transactionId);
         if (!groupIds.has(groupId)) return;
         const splits = Array.isArray(gt.splits)
-          ? gt.splits.map((s: any) => ({ member: String(s.member || ''), amount: Number(s.amount) || 0 }))
+          ? gt.splits.map((s: any) => ({
+              member: String(s.member || ''),
+              amount: Number(s.amount) || 0
+            }))
           : [];
         groupTransactions.push({ id: nextGroupTxId++, groupId, transactionId, splits });
       });
@@ -134,7 +159,10 @@ export function normalize(parsed: unknown): LedgerData {
   // all — backfill `true` for those so upgrading users don't get the
   // first-visit prompt resurfaced; a genuinely fresh install (no parsed
   // object, or one indistinguishable from defaultData()) keeps `false`.
-  const hasContent = transactions.length > 0 || groups.length > 0 || accounts.some((a: any) => !base.accounts.some(ba => ba.id === a.id));
+  const hasContent =
+    transactions.length > 0 ||
+    groups.length > 0 ||
+    accounts.some((a: any) => !base.accounts.some(ba => ba.id === a.id));
   const settingsIn = p.settings && typeof p.settings === 'object' ? p.settings : {};
 
   const settings = {
@@ -142,8 +170,18 @@ export function normalize(parsed: unknown): LedgerData {
       typeof settingsIn.defaultAccountId === 'string' && settingsIn.defaultAccountId
         ? mapAccountRef(settingsIn.defaultAccountId)
         : base.settings.defaultAccountId,
-    hasSeenWelcome: typeof settingsIn.hasSeenWelcome === 'boolean' ? settingsIn.hasSeenWelcome : hasContent,
-    isDemoData: typeof settingsIn.isDemoData === 'boolean' ? settingsIn.isDemoData : false
+    hasSeenWelcome:
+      typeof settingsIn.hasSeenWelcome === 'boolean' ? settingsIn.hasSeenWelcome : hasContent,
+    isDemoData: typeof settingsIn.isDemoData === 'boolean' ? settingsIn.isDemoData : false,
+    mainCurrency:
+      typeof settingsIn.mainCurrency === 'string' && settingsIn.mainCurrency
+        ? settingsIn.mainCurrency
+        : base.settings.mainCurrency,
+    baseAssetAccountId:
+      typeof settingsIn.baseAssetAccountId === 'string' && settingsIn.baseAssetAccountId
+        ? mapAccountRef(settingsIn.baseAssetAccountId)
+        : base.settings.baseAssetAccountId,
+    accountChipCounts: sanitizeAccountChipCounts(settingsIn.accountChipCounts)
   };
 
   return { accounts, transactions, groups, groupTransactions, settings };

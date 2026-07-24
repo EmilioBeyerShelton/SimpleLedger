@@ -5,9 +5,11 @@
 import { useRef, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { AccountPicker } from '@/components/AccountPicker';
+import { AccountPathPicker } from '@/components/AccountPathPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -22,6 +24,8 @@ export default function SettingsPage() {
   const adapter = useLedgerStore(s => s.adapter);
   const fileStatus = useLedgerStore(s => s.fileStatus);
   const setDefaultAccount = useLedgerStore(s => s.setDefaultAccount);
+  const setMainCurrency = useLedgerStore(s => s.setMainCurrency);
+  const setBaseAssetAccount = useLedgerStore(s => s.setBaseAssetAccount);
   const connectExisting = useLedgerStore(s => s.connectExisting);
   const connectNew = useLedgerStore(s => s.connectNew);
   const reconnect = useLedgerStore(s => s.reconnect);
@@ -41,7 +45,12 @@ export default function SettingsPage() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!confirm(`Replace current data with the contents of "${file.name}"? This overwrites what's stored locally.`)) return;
+    if (
+      !confirm(
+        `Replace current data with the contents of "${file.name}"? This overwrites what's stored locally.`
+      )
+    )
+      return;
     const result = await uploadBackup(file);
     if (result.ok) toast(`Loaded data from "${file.name}".`);
     else alert('Could not load file: ' + result.error);
@@ -67,104 +76,200 @@ export default function SettingsPage() {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
-      <Card>
-        <CardHeader><CardTitle className="text-base">Default account</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground">Pre-selected as "From" whenever you add a new expense.</p>
-          <AccountPicker accounts={data.accounts} value={data.settings.defaultAccountId} onChange={setDefaultAccount} placeholder="Type or pick an account" />
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Default account</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground">
+              Pre-selected as "From" whenever you add a new expense.
+            </p>
+            <AccountPicker
+              accounts={data.accounts}
+              value={data.settings.defaultAccountId}
+              onChange={setDefaultAccount}
+              placeholder="Type or pick an account"
+            />
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader><CardTitle className="text-base">Data storage</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">
-            Everything is always saved on {placeLabel} automatically, in a SQLite database.{' '}
-            {platform === 'web' && 'You can optionally also link a .sqlite3 file on disk — every change is then written there too.'}
-            {platform === 'macos' && 'You can optionally also link a .sqlite3 file elsewhere on disk — every change is then written there too.'}
-            {platform === 'ios' && 'You can optionally also mirror a JSON snapshot into the Files app for backup or AirDrop.'}
-          </p>
-
-          <div className="flex items-center gap-2 rounded-md border p-3">
-            <span className={cn(
-              'h-2.5 w-2.5 shrink-0 rounded-full',
-              fileStatus.needsReconnect ? 'bg-amber-500' : fileStatus.linked ? (fileStatus.error ? 'bg-destructive' : 'bg-emerald-500') : 'bg-muted-foreground/40'
-            )} />
-            <span className="text-sm">
-              {!fileStatus.supported
-                ? "Linking isn't supported in this environment"
-                : fileStatus.needsReconnect
-                ? 'Linked file needs reconnecting'
-                : fileStatus.linked
-                ? (fileStatus.error || <>Linked to <b>{fileStatus.name}</b></>)
-                : `Not linked — ${placeLabel} storage only`}
-            </span>
-          </div>
-
-          {fileStatus.supported && (
-            <div className="flex flex-wrap gap-2">
-              {fileStatus.needsReconnect && (
-                <>
-                  <Button size="sm" onClick={() => reconnect()}>Reconnect</Button>
-                  <Button size="sm" variant="outline" onClick={() => disconnect()}>Unlink</Button>
-                </>
-              )}
-              {!fileStatus.needsReconnect && fileStatus.linked && (
-                <>
-                  {platform === 'web' || platform === 'macos' ? (
-                    <Button size="sm" variant="outline" onClick={() => connectExisting()}>Change file…</Button>
-                  ) : null}
-                  <Button size="sm" variant="outline" onClick={() => disconnect()}>Unlink</Button>
-                </>
-              )}
-              {!fileStatus.needsReconnect && !fileStatus.linked && (
-                <>
-                  {(platform === 'web' || platform === 'macos') && (
-                    <Button size="sm" variant="outline" onClick={() => connectExisting()}>Open existing file…</Button>
-                  )}
-                  <Button size="sm" variant="outline" onClick={() => connectNew()}>
-                    {platform === 'ios' ? 'Start mirroring to Files…' : 'Create new file…'}
-                  </Button>
-                </>
-              )}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Amounts</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <span className="text-sm text-muted-foreground">
+                Appended to every amount shown in the app.
+              </span>
+              <Input
+                value={data.settings.mainCurrency}
+                onChange={e => setMainCurrency(e.target.value)}
+                placeholder="€"
+                className="max-w-24"
+              />
             </div>
-          )}
-        </CardContent>
-      </Card>
+            <div className="flex flex-col gap-2">
+              <span className="text-sm text-muted-foreground">
+                Base asset account — expenses leaving this account (or any account on its path) are
+                shown negative, everything else positive. Any node on the path works, e.g. "assets"
+                covers every account under it, not just one specific account.
+              </span>
+              <AccountPathPicker
+                accounts={data.accounts}
+                value={data.settings.baseAssetAccountId ?? ''}
+                onChange={path => setBaseAssetAccount(path || null)}
+                placeholder="e.g. assets"
+                allowClear
+                clearLabel="No base account"
+              />
+            </div>
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader><CardTitle className="text-base">Manual backup</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">Save a .sqlite3 snapshot, or load one back in — handy regardless of whether a file is linked.</p>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => downloadBackup()}>
-              {platform === 'ios' ? 'Share backup' : 'Download backup'}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => uploadInput.current?.click()}>Upload backup</Button>
-            <input ref={uploadInput} type="file" accept=".sqlite3,.sqlite,.db" className="hidden" onChange={handleUpload} />
-          </div>
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Data storage</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              Everything is always saved on {placeLabel} automatically, in a SQLite database.{' '}
+              {platform === 'web' &&
+                'You can optionally also link a .sqlite3 file on disk — every change is then written there too.'}
+              {platform === 'macos' &&
+                'You can optionally also link a .sqlite3 file elsewhere on disk — every change is then written there too.'}
+              {platform === 'ios' &&
+                'You can optionally also mirror a JSON snapshot into the Files app for backup or AirDrop.'}
+            </p>
 
-      <Card>
-        <CardHeader><CardTitle className="text-base">Demo data</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">Load sample accounts, two months of expenses, and a budget group — handy for trying the app out. This replaces whatever is currently stored.</p>
-          <div>
-            <Button size="sm" variant="outline" onClick={() => setShowDemoConfirm(true)}>Load demo data</Button>
-          </div>
-        </CardContent>
-      </Card>
+            <div className="flex items-center gap-2 rounded-md border p-3">
+              <span
+                className={cn(
+                  'h-2.5 w-2.5 shrink-0 rounded-full',
+                  fileStatus.needsReconnect
+                    ? 'bg-amber-500'
+                    : fileStatus.linked
+                      ? fileStatus.error
+                        ? 'bg-destructive'
+                        : 'bg-emerald-500'
+                      : 'bg-muted-foreground/40'
+                )}
+              />
+              <span className="text-sm">
+                {!fileStatus.supported
+                  ? "Linking isn't supported in this environment"
+                  : fileStatus.needsReconnect
+                    ? 'Linked file needs reconnecting'
+                    : fileStatus.linked
+                      ? fileStatus.error || (
+                          <>
+                            Linked to <b>{fileStatus.name}</b>
+                          </>
+                        )
+                      : `Not linked — ${placeLabel} storage only`}
+              </span>
+            </div>
 
-      <Card>
-        <CardHeader><CardTitle className="text-base">Reset</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">Erase everything and start over with only the default accounts. This cannot be undone.</p>
-          <div>
-            <Button size="sm" variant="destructive" onClick={() => setShowClearConfirm(true)}>Clear data</Button>
-          </div>
-        </CardContent>
-      </Card>
+            {fileStatus.supported && (
+              <div className="flex flex-wrap gap-2">
+                {fileStatus.needsReconnect && (
+                  <>
+                    <Button size="sm" onClick={() => reconnect()}>
+                      Reconnect
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => disconnect()}>
+                      Unlink
+                    </Button>
+                  </>
+                )}
+                {!fileStatus.needsReconnect && fileStatus.linked && (
+                  <>
+                    {platform === 'web' || platform === 'macos' ? (
+                      <Button size="sm" variant="outline" onClick={() => connectExisting()}>
+                        Change file…
+                      </Button>
+                    ) : null}
+                    <Button size="sm" variant="outline" onClick={() => disconnect()}>
+                      Unlink
+                    </Button>
+                  </>
+                )}
+                {!fileStatus.needsReconnect && !fileStatus.linked && (
+                  <>
+                    {(platform === 'web' || platform === 'macos') && (
+                      <Button size="sm" variant="outline" onClick={() => connectExisting()}>
+                        Open existing file…
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" onClick={() => connectNew()}>
+                      {platform === 'ios' ? 'Start mirroring to Files…' : 'Create new file…'}
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Manual backup</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              Save a .sqlite3 snapshot, or load one back in — handy regardless of whether a file is
+              linked.
+            </p>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => downloadBackup()}>
+                {platform === 'ios' ? 'Share backup' : 'Download backup'}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => uploadInput.current?.click()}>
+                Upload backup
+              </Button>
+              <input
+                ref={uploadInput}
+                type="file"
+                accept=".sqlite3,.sqlite,.db"
+                className="hidden"
+                onChange={handleUpload}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Demo data</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              Load sample accounts, two months of expenses, and a budget group — handy for trying
+              the app out. This replaces whatever is currently stored.
+            </p>
+            <div>
+              <Button size="sm" variant="outline" onClick={() => setShowDemoConfirm(true)}>
+                Load demo data
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Reset</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              Erase everything and start over with only the default accounts. This cannot be undone.
+            </p>
+            <div>
+              <Button size="sm" variant="destructive" onClick={() => setShowClearConfirm(true)}>
+                Clear data
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       <ConfirmDialog

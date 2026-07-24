@@ -1,7 +1,8 @@
 // Port of js/components/AccountsView.js — account list, balances, default marker.
 import { useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
-import { accountBalance, formatAmount } from '@/lib/utils/ledger';
+import { formatAmount } from '@/lib/utils/format';
+import { getAccountBalance } from '@/domains/ledger';
 import { AccountForm } from '@/components/AccountForm';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,11 +22,23 @@ export default function AccountsPage() {
   const sorted = [...data.accounts].sort((a, b) => a.id.localeCompare(b.id));
   const editing = editingId != null ? data.accounts.find(a => a.id === editingId) : null;
 
+  function handleSave(patch: Parameters<typeof saveAccount>[0]) {
+    const result = saveAccount(patch);
+    if (!result.ok) {
+      alert(result.error);
+      return false;
+    }
+    return true;
+  }
+
   function handleDelete(id: string) {
     const acc = data.accounts.find(a => a.id === id);
     if (!acc) return;
     const result = deleteAccount(id);
-    if (!result.ok) { alert(result.reason); return; }
+    if (!result.ok) {
+      alert(result.reason);
+      return;
+    }
     setEditingId(null);
     toast(`Deleted "${acc.title}".`);
   }
@@ -38,20 +51,25 @@ export default function AccountsPage() {
       <div className="flex flex-col gap-4 p-4 pb-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">Accounts</h2>
-          <Button size="sm" onClick={() => setShowAdd(true)}><Plus className="mr-1 h-4 w-4" />Add account</Button>
+          <Button size="sm" onClick={() => setShowAdd(true)}>
+            <Plus className="mr-1 h-4 w-4" />
+            Add account
+          </Button>
         </div>
         <p className="text-sm text-muted-foreground">
           Money always moves from one account to another — accounts are also categories. The path
-          (e.g. <code className="rounded bg-muted px-1 py-0.5">expenses.groceries.edeka</code>) is what you filter and pick against when adding
-          an expense; the title is just what's shown.
+          (e.g. <code className="rounded bg-muted px-1 py-0.5">expenses.groceries.edeka</code>) is
+          what you filter and pick against when adding an expense; the title is just what's shown.
         </p>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div className="flex flex-col">
-          {sorted.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No accounts yet.</p>}
+          {sorted.length === 0 && (
+            <p className="py-8 text-center text-sm text-muted-foreground">No accounts yet.</p>
+          )}
           {sorted.map(a => {
-            const bal = accountBalance(a.id, data.transactions);
+            const bal = getAccountBalance({ accountId: a.id, transactions: data.transactions });
             const isDefault = a.id === defaultId;
             return (
               <button
@@ -59,12 +77,24 @@ export default function AccountsPage() {
                 className="flex items-center gap-3 border-b py-2.5 text-left last:border-b-0 hover:bg-accent/50"
                 onClick={() => setEditingId(a.id)}
               >
-                <Star className={cn('h-4 w-4 shrink-0', isDefault ? 'fill-amber-400 text-amber-400' : 'text-transparent')} />
+                <Star
+                  className={cn(
+                    'h-4 w-4 shrink-0',
+                    isDefault ? 'fill-amber-400 text-amber-400' : 'text-transparent'
+                  )}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{a.title}</div>
                   <div className="truncate text-xs text-muted-foreground">{a.id}</div>
                 </div>
-                <div className={cn('shrink-0 font-medium tabular-nums', bal < 0 && 'text-destructive')}>{formatAmount(bal)}</div>
+                <div
+                  className={cn(
+                    'shrink-0 font-medium tabular-nums',
+                    bal < 0 ? 'text-destructive' : bal > 0 && 'text-emerald-600'
+                  )}
+                >
+                  {formatAmount(bal, data.settings.mainCurrency)}
+                </div>
               </button>
             );
           })}
@@ -73,13 +103,20 @@ export default function AccountsPage() {
 
       <Dialog open={!!editing} onOpenChange={open => !open && setEditingId(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Edit account</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Edit account</DialogTitle>
+          </DialogHeader>
           {editing && (
             <AccountForm
               accounts={data.accounts}
               initial={editing}
               isDefault={editing.id === defaultId}
-              onSave={patch => { saveAccount(patch); setEditingId(null); toast('Account saved.'); }}
+              onSave={patch => {
+                if (handleSave(patch)) {
+                  setEditingId(null);
+                  toast('Account saved.');
+                }
+              }}
               onCancel={() => setEditingId(null)}
               onDelete={() => handleDelete(editing.id)}
             />
@@ -89,11 +126,18 @@ export default function AccountsPage() {
 
       <Dialog open={showAdd} onOpenChange={setShowAdd}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Add account</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Add account</DialogTitle>
+          </DialogHeader>
           <AccountForm
             accounts={data.accounts}
             isDefault={false}
-            onSave={patch => { saveAccount(patch); setShowAdd(false); toast('Account added.'); }}
+            onSave={patch => {
+              if (handleSave(patch)) {
+                setShowAdd(false);
+                toast('Account added.');
+              }
+            }}
             onCancel={() => setShowAdd(false)}
           />
         </DialogContent>

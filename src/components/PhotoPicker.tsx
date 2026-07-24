@@ -109,12 +109,24 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
         </Button>
       )}
 
-      <PhotoCropDialog imageSrc={pendingImage} onCancel={() => setPendingImage(null)} onConfirm={handleCropConfirm} />
+      <PhotoCropDialog
+        imageSrc={pendingImage}
+        onCancel={() => setPendingImage(null)}
+        onConfirm={handleCropConfirm}
+      />
 
       <Dialog open={showPreview} onOpenChange={setShowPreview}>
         <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle>Receipt photo</DialogTitle></DialogHeader>
-          {value && <ZoomableImage src={value} alt="Expense receipt" className="h-[70vh] w-full rounded-md bg-muted" />}
+          <DialogHeader>
+            <DialogTitle>Receipt photo</DialogTitle>
+          </DialogHeader>
+          {value && (
+            <ZoomableImage
+              src={value}
+              alt="Expense receipt"
+              className="h-[70vh] w-full rounded-md bg-muted"
+            />
+          )}
         </DialogContent>
       </Dialog>
     </>

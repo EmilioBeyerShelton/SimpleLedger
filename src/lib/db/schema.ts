@@ -17,7 +17,9 @@
 //    since the brief called for normalized tables and splits are the one
 //    place per-row amounts genuinely benefit from it.
 //  - `settings` is a single-row key/value table so the shape can grow
-//    (today it holds `defaultAccountId`, `hasSeenWelcome`, `isDemoData`)
+//    (today it holds `defaultAccountId`, `hasSeenWelcome`, `isDemoData`,
+//    `mainCurrency`, `baseAssetAccountId`, `accountChipCounts` — the last
+//    one a JSON-text-encoded map, same trick as `groups.members` below)
 //    without a migration.
 //  - `transactions.photo` is a nullable TEXT column holding a base64
 //    `data:image/jpeg;base64,...` data URL, already downscaled+recompressed
@@ -68,4 +70,11 @@ export const CREATE_TABLE_STATEMENTS: string[] = [
 
 // Full-replace writes (see ledgerRepository.ts) delete in child-to-parent
 // order to respect the foreign keys above.
-export const TABLES_IN_DELETE_ORDER = ['splits', 'group_transactions', 'groups', 'transactions', 'accounts', 'settings'];
+export const TABLES_IN_DELETE_ORDER = [
+  'splits',
+  'group_transactions',
+  'groups',
+  'transactions',
+  'accounts',
+  'settings'
+];

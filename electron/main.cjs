@@ -131,6 +131,22 @@ function safeParseMembers(raw) {
   }
 }
 
+function safeParseAccountChipCounts(raw) {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) out[key] = n;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function openDb(filePath) {
   const db = new Database(filePath);
   db.pragma('journal_mode = WAL');
@@ -176,7 +192,10 @@ function readLedgerDataFromDb(filePath) {
     const settings = {
       defaultAccountId: settingsByKey.has('defaultAccountId') ? settingsByKey.get('defaultAccountId') : null,
       hasSeenWelcome: settingsByKey.has('hasSeenWelcome') ? settingsByKey.get('hasSeenWelcome') === '1' : true,
-      isDemoData: settingsByKey.get('isDemoData') === '1'
+      isDemoData: settingsByKey.get('isDemoData') === '1',
+      mainCurrency: settingsByKey.get('mainCurrency') || '€',
+      baseAssetAccountId: settingsByKey.has('baseAssetAccountId') ? settingsByKey.get('baseAssetAccountId') : null,
+      accountChipCounts: safeParseAccountChipCounts(settingsByKey.get('accountChipCounts'))
     };
 
     return { accounts, transactions, groups, groupTransactions, settings };
@@ -209,6 +228,9 @@ function writeLedgerDataToDb(filePath, data) {
       insertSetting.run('defaultAccountId', (d.settings && d.settings.defaultAccountId) ?? null);
       insertSetting.run('hasSeenWelcome', d.settings && d.settings.hasSeenWelcome ? '1' : '0');
       insertSetting.run('isDemoData', d.settings && d.settings.isDemoData ? '1' : '0');
+      insertSetting.run('mainCurrency', (d.settings && d.settings.mainCurrency) || '€');
+      insertSetting.run('baseAssetAccountId', (d.settings && d.settings.baseAssetAccountId) ?? null);
+      insertSetting.run('accountChipCounts', JSON.stringify((d.settings && d.settings.accountChipCounts) || {}));
     });
     runFullReplace(data);
   } finally {

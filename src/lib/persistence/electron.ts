@@ -13,9 +13,9 @@
 // UX as the web adapter's File System Access API handle, implemented with
 // a native save dialog instead. The linked path itself is remembered in
 // localStorage, which Electron's renderer persists fine across launches.
-import type { PersistenceAdapter, LoadResult, FileLinkStatus } from "./types";
-import { normalize, defaultData } from "./normalize";
-import type { LedgerData } from "@/types/ledger";
+import type { PersistenceAdapter, LoadResult, FileLinkStatus } from './types';
+import { normalize, defaultData } from './normalize';
+import type { LedgerData } from '@/types/ledger';
 // No import of electronBridge.d.ts here: it's a declarations-only module
 // (no runtime JS), so there's nothing for a bundler to resolve — Rollup
 // errors on `import "./electronBridge"` with "could not resolve" since
@@ -27,16 +27,15 @@ import type { LedgerData } from "@/types/ledger";
 // share a basename with this file — TypeScript treats a same-basename
 // .ts/.d.ts pair in one directory as the same logical module, which
 // silently drops the .d.ts from the compiled program entirely.
-const LINK_META_KEY = "ledger_electron_linked_path_v1";
+const LINK_META_KEY = 'ledger_electron_linked_path_v1';
 
 function bridge() {
-  if (!window.electronLedger)
-    throw new Error("electronLedger bridge is not available");
+  if (!window.electronLedger) throw new Error('electronLedger bridge is not available');
   return window.electronLedger;
 }
 
 export class ElectronPersistenceAdapter implements PersistenceAdapter {
-  platform = "macos" as const;
+  platform = 'macos' as const;
   canCreateNewLinkedFile = true;
 
   private linkedPath: string | null = null;
@@ -45,7 +44,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
     linked: false,
     name: null,
     needsReconnect: false,
-    error: null,
+    error: null
   };
 
   getFileStatus(): FileLinkStatus {
@@ -54,7 +53,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
 
   async persistLocal(data: LedgerData): Promise<void> {
     const res = await bridge().dbWrite(undefined, JSON.stringify(data));
-    if (!res.ok) console.error("Local save failed", res.error);
+    if (!res.ok) console.error('Local save failed', res.error);
   }
 
   async writeLinkedFile(data: LedgerData): Promise<FileLinkStatus | null> {
@@ -64,8 +63,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
       ? { ...this.status, error: null }
       : {
           ...this.status,
-          error:
-            "Couldn't save to the linked file — your data is still safe locally.",
+          error: "Couldn't save to the linked file — your data is still safe locally."
         };
     return this.status;
   }
@@ -77,7 +75,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
       try {
         loaded = normalize(JSON.parse(res.data));
       } catch (err) {
-        console.error("Failed to parse local data", err);
+        console.error('Failed to parse local data', err);
       }
     }
     if (!loaded) {
@@ -99,7 +97,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
             linked: true,
             name,
             needsReconnect: false,
-            error: null,
+            error: null
           };
         } catch (err) {
           this.status = {
@@ -107,7 +105,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
             linked: true,
             name,
             needsReconnect: true,
-            error: null,
+            error: null
           };
         }
       } else {
@@ -116,7 +114,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
           linked: true,
           name,
           needsReconnect: true,
-          error: null,
+          error: null
         };
       }
     }
@@ -129,47 +127,39 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
     if (!picked.ok) return null;
     const res = await bridge().dbRead(picked.filePath);
     if (!res.ok) {
-      alert("Could not open that file: " + res.error);
+      alert('Could not open that file: ' + res.error);
       return null;
     }
     const data = res.data ? normalize(JSON.parse(res.data)) : defaultData();
-    const name = picked.filePath.split("/").pop() || picked.filePath;
+    const name = picked.filePath.split('/').pop() || picked.filePath;
     this.linkedPath = picked.filePath;
-    localStorage.setItem(
-      LINK_META_KEY,
-      JSON.stringify({ path: picked.filePath, name }),
-    );
+    localStorage.setItem(LINK_META_KEY, JSON.stringify({ path: picked.filePath, name }));
     this.status = {
       supported: true,
       linked: true,
       name,
       needsReconnect: false,
-      error: null,
+      error: null
     };
     await this.persistLocal(data);
     return { data, fileStatus: this.status };
   }
 
   async connectNew(): Promise<LoadResult | null> {
-    const picked = await bridge().pickSaveFile("ledger.sqlite3");
+    const picked = await bridge().pickSaveFile('ledger.sqlite3');
     if (!picked.ok) return null;
     const localRes = await bridge().dbRead(undefined);
     const data =
-      localRes.ok && localRes.data
-        ? normalize(JSON.parse(localRes.data))
-        : defaultData();
-    const name = picked.filePath.split("/").pop() || picked.filePath;
+      localRes.ok && localRes.data ? normalize(JSON.parse(localRes.data)) : defaultData();
+    const name = picked.filePath.split('/').pop() || picked.filePath;
     this.linkedPath = picked.filePath;
-    localStorage.setItem(
-      LINK_META_KEY,
-      JSON.stringify({ path: picked.filePath, name }),
-    );
+    localStorage.setItem(LINK_META_KEY, JSON.stringify({ path: picked.filePath, name }));
     this.status = {
       supported: true,
       linked: true,
       name,
       needsReconnect: false,
-      error: null,
+      error: null
     };
     await this.writeLinkedFile(data);
     return { data, fileStatus: this.status };
@@ -182,7 +172,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
       this.status = {
         ...this.status,
         needsReconnect: true,
-        error: res.ok ? null : res.error,
+        error: res.ok ? null : res.error
       };
       return null;
     }
@@ -200,7 +190,7 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
       linked: false,
       name: null,
       needsReconnect: false,
-      error: null,
+      error: null
     };
   }
 
@@ -214,11 +204,11 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
   // main-process side (better-sqlite3 has no in-memory-buffer API) and
   // parses it through the normal DB-reading code.
   async downloadBackup(data: LedgerData): Promise<void> {
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const picked = await bridge().pickSaveFile(`ledger-${stamp}.sqlite3`);
     if (!picked.ok) return;
     const res = await bridge().dbWrite(picked.filePath, JSON.stringify(data));
-    if (!res.ok) alert("Could not save backup: " + res.error);
+    if (!res.ok) alert('Could not save backup: ' + res.error);
   }
 
   async uploadBackup(file: File): Promise<unknown> {

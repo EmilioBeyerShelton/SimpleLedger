@@ -4,18 +4,39 @@
 // page/component can select just the slice it needs instead of drilling
 // props through a tree.
 //
+// Business logic lives in `src/domains/` (see ARCHITECTURE_GUIDELINES.md),
+// not here. Each Domain's mutating Commands are plain functions that need
+// one dependency injected — read/write access to the current `LedgerData`
+// — so `createXCommands(repo)` factories build them once, right here,
+// closing over the `repo` object below, and this store just spreads the
+// results into its own state so every page can call e.g.
+// `useLedgerStore(s => s.addTransaction)` exactly like before this
+// Domain split existed. Pure Queries need no such wiring — they're plain
+// functions Presentation imports directly from `@/domains/<domain>` and
+// calls with data it already has (see any `queries/*.ts` file's comment).
+//
 // Persistence is delegated entirely to a PersistenceAdapter (web /
 // Capacitor / Electron — see src/lib/persistence). This store doesn't know
-// or care which platform it's running on.
+// or care which platform it's running on. The file-linking/backup methods
+// at the bottom (`connectExisting`, `downloadBackup`, etc.) talk to that
+// adapter directly rather than through a Domain — there's no business
+// rule in "open a file picker", so wrapping them in a Command would just
+// be ceremony (see ARCHITECTURE_GUIDELINES.md's note on this).
 import { create } from 'zustand';
-import type { LedgerData, TransactionFormPayload, AccountFormPayload } from '@/types/ledger';
-import { nextId } from '@/lib/utils/ledger';
+import type { LedgerData } from '@/types/ledger';
+import type { Repository } from '@/domains/shared/repository';
+import { createLedgerCommands } from '@/domains/ledger';
+import { createBudgetingCommands } from '@/domains/budgeting';
+import { createSettingsCommands } from '@/domains/settings';
 import { getPersistenceAdapter } from '@/lib/persistence';
 import type { PersistenceAdapter, FileLinkStatus } from '@/lib/persistence/types';
 import { normalize, defaultData } from '@/lib/persistence/normalize';
-import { generateDemoData } from '@/lib/utils/demoData';
 
-interface LedgerState {
+type LedgerCommands = ReturnType<typeof createLedgerCommands>;
+type BudgetingCommands = ReturnType<typeof createBudgetingCommands>;
+type SettingsCommands = ReturnType<typeof createSettingsCommands>;
+
+interface LedgerState extends LedgerCommands, BudgetingCommands, SettingsCommands {
   data: LedgerData | null;
   loading: boolean;
   fileStatus: FileLinkStatus;
@@ -23,26 +44,11 @@ interface LedgerState {
 
   init: () => Promise<void>;
 
-  // Central mutation entry point — mirrors store.js's `update()`.
+  // Central mutation entry point — mirrors store.js's `update()`. Called
+  // by every Domain Command (via the injected `repo.setData()` below) and
+  // by the adapter-passthrough methods at the bottom of this file; never
+  // called directly from Presentation.
   mutate: (updater: (prev: LedgerData) => LedgerData) => void;
-
-  addTransaction: (payload: TransactionFormPayload) => void;
-  updateTransaction: (id: number, payload: TransactionFormPayload) => void;
-  deleteTransaction: (id: number) => void;
-
-  saveAccount: (payload: AccountFormPayload) => void;
-  deleteAccount: (id: string) => { ok: boolean; reason?: string };
-
-  addGroup: (name: string, members: string[], budget: number | null) => void;
-  updateGroupBudget: (id: number, raw: string) => void;
-  deleteGroup: (id: number) => void;
-
-  setDefaultAccount: (id: string | null) => void;
-
-  loadDemoData: () => void;
-  clearData: () => void;
-  dismissWelcome: () => void;
-  keepDemoData: () => void;
 
   connectExisting: () => Promise<void>;
   connectNew: () => Promise<void>;
@@ -67,200 +73,98 @@ interface LedgerState {
 // instead of re-running the adapter's setup.
 let initPromise: Promise<void> | null = null;
 
-export const useLedgerStore = create<LedgerState>((set, get) => ({
-  data: null,
-  loading: true,
-  fileStatus: { supported: false, linked: false, name: null, needsReconnect: false, error: null },
-  adapter: null,
+export const useLedgerStore = create<LedgerState>((set, get) => {
+  // The one dependency every Domain Command factory needs — see
+  // src/domains/shared/repository.ts. `setData` routes through this
+  // store's own `mutate()` so persistence keeps working exactly as it did
+  // before the Domain split.
+  const repo: Repository = {
+    getData: () => {
+      const { data } = get();
+      if (!data) throw new Error('useLedgerStore: a Command/Query ran before init() resolved.');
+      return data;
+    },
+    setData: next => get().mutate(() => next)
+  };
 
-  init: () => {
-    if (!initPromise) {
-      initPromise = (async () => {
-        const adapter = await getPersistenceAdapter();
-        const { data, fileStatus } = await adapter.loadInitial();
-        set({ data, fileStatus, adapter, loading: false });
-      })();
-    }
-    return initPromise;
-  },
+  return {
+    data: null,
+    loading: true,
+    fileStatus: { supported: false, linked: false, name: null, needsReconnect: false, error: null },
+    adapter: null,
 
-  mutate: updater => {
-    const { data, adapter } = get();
-    if (!data) return;
-    const next = updater(data);
-    set({ data: next });
-    adapter?.persistLocal(next);
-    adapter?.writeLinkedFile(next).then(status => {
-      if (status) set({ fileStatus: status });
-    });
-  },
-
-  addTransaction: payload => {
-    const { groupId, splits, ...txFields } = payload;
-    get().mutate(d => {
-      const newId = nextId(d.transactions);
-      const transactions = [...d.transactions, { ...txFields, id: newId }];
-      const groupTransactions = groupId
-        ? [...d.groupTransactions, { id: nextId(d.groupTransactions), groupId, transactionId: newId, splits: splits || [] }]
-        : d.groupTransactions;
-      return { ...d, transactions, groupTransactions };
-    });
-  },
-
-  updateTransaction: (id, payload) => {
-    const { groupId, splits, ...txFields } = payload;
-    get().mutate(d => {
-      const transactions = d.transactions.map(t => (t.id === id ? { ...t, ...txFields } : t));
-      const remaining = d.groupTransactions.filter(gt => gt.transactionId !== id);
-      const groupTransactions = groupId
-        ? [...remaining, { id: nextId(remaining), groupId, transactionId: id, splits: splits || [] }]
-        : remaining;
-      return { ...d, transactions, groupTransactions };
-    });
-  },
-
-  deleteTransaction: id => {
-    get().mutate(d => ({
-      ...d,
-      transactions: d.transactions.filter(t => t.id !== id),
-      groupTransactions: d.groupTransactions.filter(gt => gt.transactionId !== id)
-    }));
-  },
-
-  saveAccount: ({ title, id, oldId, makeDefault }) => {
-    get().mutate(d => {
-      const nextAccounts = oldId
-        ? d.accounts.map(a => (a.id === oldId ? { id, title } : a))
-        : [...d.accounts, { id, title }];
-
-      const nextTransactions =
-        oldId && oldId !== id
-          ? d.transactions.map(t => ({
-              ...t,
-              from: t.from === oldId ? id : t.from,
-              to: t.to === oldId ? id : t.to
-            }))
-          : d.transactions;
-
-      let nextDefaultId = d.settings.defaultAccountId;
-      if (makeDefault) {
-        nextDefaultId = id;
-      } else if (oldId && nextDefaultId === oldId) {
-        nextDefaultId = null;
+    init: () => {
+      if (!initPromise) {
+        initPromise = (async () => {
+          const adapter = await getPersistenceAdapter();
+          const { data, fileStatus } = await adapter.loadInitial();
+          set({ data, fileStatus, adapter, loading: false });
+        })();
       }
+      return initPromise;
+    },
 
-      return {
-        ...d,
-        accounts: nextAccounts,
-        transactions: nextTransactions,
-        settings: { ...d.settings, defaultAccountId: nextDefaultId }
-      };
-    });
-  },
+    mutate: updater => {
+      const { data, adapter } = get();
+      if (!data) return;
+      const next = updater(data);
+      set({ data: next });
+      adapter?.persistLocal(next);
+      adapter?.writeLinkedFile(next).then(status => {
+        if (status) set({ fileStatus: status });
+      });
+    },
 
-  deleteAccount: id => {
-    const { data } = get();
-    if (!data) return { ok: false };
-    const inUse = data.transactions.some(t => t.from === id || t.to === id);
-    if (inUse) return { ok: false, reason: 'This account is used by one or more expenses — reassign or delete those first.' };
-    get().mutate(d => ({
-      ...d,
-      accounts: d.accounts.filter(a => a.id !== id),
-      settings: { ...d.settings, defaultAccountId: d.settings.defaultAccountId === id ? null : d.settings.defaultAccountId }
-    }));
-    return { ok: true };
-  },
+    ...createLedgerCommands(repo),
+    ...createBudgetingCommands(repo),
+    ...createSettingsCommands(repo),
 
-  addGroup: (name, members, budget) => {
-    get().mutate(d => ({
-      ...d,
-      groups: [...d.groups, { id: nextId(d.groups), name, members, budget }]
-    }));
-  },
+    connectExisting: async () => {
+      const { adapter } = get();
+      const result = await adapter?.connectExisting();
+      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      else if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
 
-  updateGroupBudget: (id, raw) => {
-    const budget = raw.trim() && !Number.isNaN(Number(raw)) ? Number(raw) : null;
-    get().mutate(d => ({
-      ...d,
-      groups: d.groups.map(g => (g.id === id ? { ...g, budget } : g))
-    }));
-  },
+    connectNew: async () => {
+      const { adapter } = get();
+      const result = await adapter?.connectNew();
+      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      else if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
 
-  deleteGroup: id => {
-    get().mutate(d => ({
-      ...d,
-      groups: d.groups.filter(g => g.id !== id),
-      groupTransactions: d.groupTransactions.filter(gt => gt.groupId !== id)
-    }));
-  },
+    reconnect: async () => {
+      const { adapter } = get();
+      const result = await adapter?.reconnect();
+      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      else if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
 
-  setDefaultAccount: id => {
-    get().mutate(d => ({ ...d, settings: { ...d.settings, defaultAccountId: id } }));
-  },
+    disconnect: async () => {
+      const { adapter } = get();
+      await adapter?.disconnect();
+      if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
 
-  loadDemoData: () => {
-    get().mutate(() => normalize(generateDemoData()));
-  },
+    downloadBackup: async () => {
+      const { adapter, data } = get();
+      if (!adapter || !data) return;
+      await adapter.downloadBackup(data);
+    },
 
-  clearData: () => {
-    // Reset to defaults, but a reset shouldn't resurface the first-visit
-    // welcome prompt for a user who's already seen it.
-    get().mutate(d => ({ ...defaultData(), settings: { ...defaultData().settings, hasSeenWelcome: d.settings.hasSeenWelcome ?? false } }));
-  },
-
-  dismissWelcome: () => {
-    get().mutate(d => ({ ...d, settings: { ...d.settings, hasSeenWelcome: true } }));
-  },
-
-  keepDemoData: () => {
-    get().mutate(d => ({ ...d, settings: { ...d.settings, isDemoData: false } }));
-  },
-
-  connectExisting: async () => {
-    const { adapter } = get();
-    const result = await adapter?.connectExisting();
-    if (result) set({ data: result.data, fileStatus: result.fileStatus });
-    else if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  connectNew: async () => {
-    const { adapter } = get();
-    const result = await adapter?.connectNew();
-    if (result) set({ data: result.data, fileStatus: result.fileStatus });
-    else if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  reconnect: async () => {
-    const { adapter } = get();
-    const result = await adapter?.reconnect();
-    if (result) set({ data: result.data, fileStatus: result.fileStatus });
-    else if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  disconnect: async () => {
-    const { adapter } = get();
-    await adapter?.disconnect();
-    if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  downloadBackup: async () => {
-    const { adapter, data } = get();
-    if (!adapter || !data) return;
-    await adapter.downloadBackup(data);
-  },
-
-  uploadBackup: async file => {
-    const { adapter } = get();
-    if (!adapter) return { ok: false, error: 'No storage adapter available.' };
-    try {
-      const parsed = normalize(await adapter.uploadBackup(file));
-      get().mutate(() => parsed);
-      return { ok: true };
-    } catch (err: any) {
-      return { ok: false, error: err.message || 'Could not read that file.' };
+    uploadBackup: async file => {
+      const { adapter } = get();
+      if (!adapter) return { ok: false, error: 'No storage adapter available.' };
+      try {
+        const parsed = normalize(await adapter.uploadBackup(file));
+        get().mutate(() => parsed);
+        return { ok: true };
+      } catch (err: any) {
+        return { ok: false, error: err.message || 'Could not read that file.' };
+      }
     }
-  }
-}));
+  };
+});
 
 // Exported for tests / the empty-state fallback in App.tsx.
 export { defaultData };

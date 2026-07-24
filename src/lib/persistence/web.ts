@@ -29,13 +29,18 @@ const HANDLE_DB_NAME = 'ledgerFS';
 
 type FSFileHandle = FileSystemFileHandle;
 
-const fsSupported = typeof window !== 'undefined' && 'showOpenFilePicker' in window && 'showDirectoryPicker' in window;
+const fsSupported =
+  typeof window !== 'undefined' &&
+  'showOpenFilePicker' in window &&
+  'showDirectoryPicker' in window;
 
 // ---------- IndexedDB (stores the FileSystemFileHandle only — never ledger data) ----------
 function idbOpen(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(HANDLE_DB_NAME, 1);
-    req.onupgradeneeded = () => { req.result.createObjectStore('handles'); };
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore('handles');
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -68,7 +73,10 @@ async function idbDelete(key: string): Promise<void> {
   });
 }
 
-async function verifyPermission(handle: FSFileHandle, mode: 'read' | 'readwrite'): Promise<boolean> {
+async function verifyPermission(
+  handle: FSFileHandle,
+  mode: 'read' | 'readwrite'
+): Promise<boolean> {
   const opts = { mode };
   // @ts-ignore - queryPermission/requestPermission depend on the TS lib version's DOM types
   if ((await handle.queryPermission(opts)) === 'granted') return true;
@@ -83,7 +91,8 @@ async function verifyPermission(handle: FSFileHandle, mode: 'read' | 'readwrite'
 // without confusion (they won't in practice, since every caller here
 // awaits each round trip before starting the next one, but the id keying
 // costs nothing and removes that as an assumption to rely on).
-type WorkerResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
+type WorkerResponse =
+  { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
 class SqliteWorkerClient {
   private worker: Worker;
@@ -202,7 +211,10 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
       this.status = { ...this.status, error: null };
     } catch (err: any) {
       console.error('File write failed', err);
-      this.status = { ...this.status, error: "Couldn't save to the linked file — your data is still safe in this browser." };
+      this.status = {
+        ...this.status,
+        error: "Couldn't save to the linked file — your data is still safe in this browser."
+      };
     }
     return this.status;
   }
@@ -211,7 +223,11 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
     await this.openDb();
 
     let loaded = await readLedgerData(this.exec);
-    if (loaded.accounts.length === 0 && loaded.transactions.length === 0 && loaded.groups.length === 0) {
+    if (
+      loaded.accounts.length === 0 &&
+      loaded.transactions.length === 0 &&
+      loaded.groups.length === 0
+    ) {
       loaded = defaultData();
       await writeLedgerData(this.exec, loaded);
     }
@@ -233,9 +249,21 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
                 await this.importBytes(bytes);
                 loaded = await readLedgerData(this.exec);
               }
-              this.status = { supported: true, linked: true, name, needsReconnect: false, error: null };
+              this.status = {
+                supported: true,
+                linked: true,
+                name,
+                needsReconnect: false,
+                error: null
+              };
             } else {
-              this.status = { supported: true, linked: true, name, needsReconnect: true, error: null };
+              this.status = {
+                supported: true,
+                linked: true,
+                name,
+                needsReconnect: true,
+                error: null
+              };
             }
           }
         } catch (err) {
@@ -251,7 +279,12 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
     try {
       // @ts-ignore - showOpenFilePicker isn't in lib.dom yet
       const [handle]: FSFileHandle[] = await window.showOpenFilePicker({
-        types: [{ description: 'SQLite database', accept: { 'application/x-sqlite3': ['.sqlite3', '.db'] } }],
+        types: [
+          {
+            description: 'SQLite database',
+            accept: { 'application/x-sqlite3': ['.sqlite3', '.db'] }
+          }
+        ],
         excludeAcceptAllOption: false,
         multiple: false
       });
@@ -264,7 +297,13 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
       await idbSet('main', handle);
       localStorage.setItem(FILE_META_KEY, JSON.stringify({ name: handle.name }));
       this.fileHandle = handle;
-      this.status = { supported: true, linked: true, name: handle.name, needsReconnect: false, error: null };
+      this.status = {
+        supported: true,
+        linked: true,
+        name: handle.name,
+        needsReconnect: false,
+        error: null
+      };
       return { data, fileStatus: this.status };
     } catch (err: any) {
       if (err.name !== 'AbortError') alert('Could not open that file: ' + err.message);
@@ -288,7 +327,13 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
       await idbSet('main', handle);
       localStorage.setItem(FILE_META_KEY, JSON.stringify({ name: handle.name }));
       this.fileHandle = handle;
-      this.status = { supported: true, linked: true, name: handle.name, needsReconnect: false, error: null };
+      this.status = {
+        supported: true,
+        linked: true,
+        name: handle.name,
+        needsReconnect: false,
+        error: null
+      };
 
       let data: LedgerData;
       if (bytes.byteLength > 0) {

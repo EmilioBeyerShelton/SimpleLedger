@@ -16,10 +16,26 @@ follow when adding or changing code here.
    must be optional/backfillable so old exports still `normalize()`
    correctly — update `src/lib/persistence/normalize.ts` in the same
    change if the shape grows.
-3. **Business logic stays in `src/lib/utils/ledger.ts` and the store, not
-   in components.** Balance math, budget splitting, date bucketing — pure
-   functions, unit-testable, no React/DOM. Components call them; they
-   don't reimplement them.
+3. **Business logic stays in `src/domains/`, not in components or the
+   store.** Balance math, budget splitting, report aggregation, and the
+   to-account classifier are Queries/Commands owned by the
+   `ledger`/`budgeting`/`reporting`/`settings` Domain that has them (see
+   `ARCHITECTURE_GUIDELINES.md`) — plain functions, one file per Feature
+   under that Domain's `commands/`/`queries/`. Queries are pure (no store
+   involvement — Presentation imports them directly from
+   `@/domains/<domain>` and calls them with data it already has, e.g.
+   `getAccountBalance({ accountId, transactions: data.transactions })`).
+   Commands need persistence, so they're the one place this app uses
+   dependency injection: each exports `createX(repo)`, and
+   `useLedgerStore.ts` calls that factory once and exposes the result as
+   an ordinary store method (`useLedgerStore(s => s.addTransaction)`) —
+   never call a Command's factory directly from a page. The one documented
+   exception: pure, state-free input-shaping helpers a component uses
+   while composing a Command's payload (e.g. `normalizeAccountId`) may be
+   imported directly — see `ARCHITECTURE_GUIDELINES.md`'s note on this.
+   Trivial formatting/lookup "view helpers" (`formatAmount`, `accountName`,
+   `dateBucket`, ...) live in `src/lib/utils/format.ts` and are always fine
+   to import directly; they don't encode a business rule.
 4. **shadcn/ui components in `src/components/ui/` are vendored, not npm
    packages.** Edit them directly when you need a variant; don't wrap them
    in another abstraction layer. If you add a new shadcn primitive, follow
@@ -68,19 +84,44 @@ follow when adding or changing code here.
     but the wire format at the platform boundary (web: exported OPFS
     bytes; macOS: a temp-file round trip through `better-sqlite3`; iOS: the
     plugin's native `.db` file read/written directly) is SQLite, not JSON.
+12. **Only comment what actually needs explaining.** A comment should
+    carry information the code itself can't — *why* a decision was made,
+    a non-obvious tradeoff, a gotcha, a rule the code is enforcing. Don't
+    add a comment that just restates what the next line already says
+    plainly (`// increment i` above `i++`, `// the account list` above
+    `const accounts = ...`). If a comment would just repeat the code in
+    English, skip it — trust the variable/function names to carry that.
 
 ## Adding a feature
 
+Follow `ARCHITECTURE_GUIDELINES.md`'s Domain/Feature shape — see
+`src/domains/ledger/commands/addTransaction.ts` for a Command example and
+`src/domains/reporting/queries/reportSummary.ts` for a Query example.
+
 1. Extend `LedgerData`/`normalize()` if the data shape changes.
-2. Add the mutation to `useLedgerStore.ts` (it should call `mutate()`,
-   same as every existing mutation — don't call adapter methods directly
-   from a page).
-3. Add/update the pure logic in `lib/utils/ledger.ts` if there's math or
-   formatting involved.
+2. Pick the owning Domain (`ledger`, `budgeting`, `reporting`, `settings`
+   — or a new one, added to this list). Decide Command or Query: does it
+   mutate `LedgerData`? Add a file under that Domain's `commands/`,
+   exporting `createX(repo: Repository)` (params interface defined in the
+   same file), using `rules/` for any validation (add new ones there if
+   the logic doesn't exist yet). Read-only? Add a plain function under
+   `queries/` instead — no factory, no injected dependency, just the data
+   it needs as an explicit parameter. Either way, wire it into that
+   Domain's `index.ts` (commands go through `createXCommands(repo)`;
+   queries are just re-exported).
+3. Never add a new method to `useLedgerStore.ts` by hand — Commands reach
+   the store automatically via the `createXCommands(repo)` spread in
+   `create()`. The store only grows new methods for genuine
+   `PersistenceAdapter` passthroughs (file linking, backup), same as
+   `connectExisting`/`downloadBackup` today.
 4. Build the UI in `pages/` or `components/`, using existing `ui/`
-   primitives before adding new ones.
-5. Update `ARCHITECTURE.md` if you changed the shape of something
-   documented there (data shape, persistence contract, routing).
+   primitives before adding new ones. Presentation calls a Command via
+   `useLedgerStore(s => s.theCommand)` and a Query by importing it
+   directly from `@/domains/<domain>` — it doesn't reach into a Domain's
+   `rules/` or construct a `Repository` itself.
+5. Update `ARCHITECTURE.md` and/or `ARCHITECTURE_GUIDELINES.md` if you
+   changed the shape of something documented there (data shape,
+   persistence contract, routing, Domain boundaries).
 
 ## Testing before you call something done
 
@@ -98,6 +139,13 @@ follow when adding or changing code here.
 
 ## Commit hygiene
 
+- A Husky pre-commit hook (`.husky/pre-commit`) runs `lint-staged`, which
+  runs `prettier --write` on every staged `.ts`/`.tsx`/`.js`/`.jsx`/
+  `.cjs`/`.mjs`/`.json`/`.css` file before the commit is created — see
+  `.prettierrc.json`/`.prettierignore`. `electron/main.cjs` and every
+  `.md` file are excluded (see `.prettierignore`'s comments for why); run
+  `npm run format` to format everything else in the repo by hand,
+  `npm run format:check` to check without writing.
 - Don't commit `ios/`, `dist/`, `dist-electron/`, or `node_modules/` — see
   `.gitignore`. `ios/` is regenerated by `npx cap add ios` /
   `npx cap sync`.

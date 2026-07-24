@@ -41,7 +41,9 @@ export function PhotoCropDialog({ imageSrc, onCancel, onConfirm }: PhotoCropDial
     try {
       const canvas = document.createElement('canvas');
       await cropToCanvas(imgRef.current, canvas, pixelCrop);
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      const blob = await new Promise<Blob | null>(resolve =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.92)
+      );
       if (!blob) throw new Error('Could not read the cropped image.');
       onConfirm(blob);
     } catch (err) {
@@ -63,18 +65,34 @@ export function PhotoCropDialog({ imageSrc, onCancel, onConfirm }: PhotoCropDial
   return (
     <Dialog open={!!imageSrc} onOpenChange={open => !open && handleCancel()}>
       <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>Crop photo</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>Crop photo</DialogTitle>
+        </DialogHeader>
         {imageSrc && (
           <div className="flex max-h-[60vh] items-center justify-center overflow-auto rounded-md bg-muted">
-            <ReactCrop crop={crop} onChange={(_, percentCrop) => setCrop(percentCrop)} onComplete={c => setPixelCrop(c)}>
+            <ReactCrop
+              crop={crop}
+              onChange={(_, percentCrop) => setCrop(percentCrop)}
+              onComplete={c => setPixelCrop(c)}
+            >
               {/* eslint-disable-next-line jsx-a11y/alt-text */}
-              <img ref={imgRef} src={imageSrc} onLoad={onImageLoad} alt="Photo to crop" className="max-h-[60vh]" />
+              <img
+                ref={imgRef}
+                src={imageSrc}
+                onLoad={onImageLoad}
+                alt="Photo to crop"
+                className="max-h-[60vh]"
+              />
             </ReactCrop>
           </div>
         )}
         <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="outline" onClick={handleCancel} disabled={busy}>Cancel</Button>
-          <Button type="button" onClick={handleConfirm} disabled={busy}>Use photo</Button>
+          <Button type="button" variant="outline" onClick={handleCancel} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={handleConfirm} disabled={busy}>
+            Use photo
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

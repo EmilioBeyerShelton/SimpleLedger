@@ -65,7 +65,9 @@ export function ZoomableImage({ src, alt, className }: ZoomableImageProps) {
     const px = clientX - rect.left - rect.width / 2;
     const py = clientY - rect.top - rect.height / 2;
     const ratio = nextScale / scale;
-    setOffset(prev => clamp(nextScale, { x: px - (px - prev.x) * ratio, y: py - (py - prev.y) * ratio }));
+    setOffset(prev =>
+      clamp(nextScale, { x: px - (px - prev.x) * ratio, y: py - (py - prev.y) * ratio })
+    );
     setScale(nextScale);
   }
 
@@ -119,13 +121,18 @@ export function ZoomableImage({ src, alt, className }: ZoomableImageProps) {
     if (pointers.current.size === 2 && pinchStart.current) {
       const [a, b] = Array.from(pointers.current.values());
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      const nextScale = Math.min(MAX_SCALE, Math.max(1, pinchStart.current.scale * (dist / pinchStart.current.dist)));
+      const nextScale = Math.min(
+        MAX_SCALE,
+        Math.max(1, pinchStart.current.scale * (dist / pinchStart.current.dist))
+      );
       setScale(nextScale);
       setOffset(clamp(nextScale, pinchStart.current.offset));
     } else if (pointers.current.size === 1 && panStart.current) {
       const dx = e.clientX - panStart.current.pointer.x;
       const dy = e.clientY - panStart.current.pointer.y;
-      setOffset(clamp(scale, { x: panStart.current.offset.x + dx, y: panStart.current.offset.y + dy }));
+      setOffset(
+        clamp(scale, { x: panStart.current.offset.x + dx, y: panStart.current.offset.y + dy })
+      );
     }
   }
 

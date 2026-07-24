@@ -5,9 +5,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronLedger', {
   getDefaultPath: () => ipcRenderer.invoke('ledger:getDefaultPath'),
-  dbRead: (filePath) => ipcRenderer.invoke('ledger:dbRead', filePath),
+  dbRead: filePath => ipcRenderer.invoke('ledger:dbRead', filePath),
   dbWrite: (filePath, jsonContents) => ipcRenderer.invoke('ledger:dbWrite', filePath, jsonContents),
-  dbReadFromBytes: (bytes) => ipcRenderer.invoke('ledger:dbReadFromBytes', bytes),
+  dbReadFromBytes: bytes => ipcRenderer.invoke('ledger:dbReadFromBytes', bytes),
   pickOpenFile: () => ipcRenderer.invoke('ledger:pickOpenFile'),
-  pickSaveFile: (defaultName) => ipcRenderer.invoke('ledger:pickSaveFile', defaultName)
+  pickSaveFile: defaultName => ipcRenderer.invoke('ledger:pickSaveFile', defaultName)
 });

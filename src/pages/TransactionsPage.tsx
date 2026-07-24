@@ -1,31 +1,47 @@
 // Port of js/components/HistoryView.js — the "Transactions" tab: search,
-// filters, date-grouped list, and add/edit dialogs.
+// filters, and the date-grouped list. The add/detail/edit dialogs
+// themselves live in AddTransactionDialog.tsx / TransactionDetailDialog.tsx
+// — this page just tracks which one (if any) is open.
 import { useMemo, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
-import { accountName, dateBucket, formatAmount, formatDayLabel, groupName } from '@/lib/utils/ledger';
+import { accountName, dayGroupLabel, formatAmount, groupName } from '@/lib/utils/format';
+import { getAssetAccountChips, getSignedAmount } from '@/domains/ledger';
+import { cn } from '@/lib/utils';
 import { AccountPicker } from '@/components/AccountPicker';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { TransactionForm, type TransactionFormInitial } from '@/components/TransactionForm';
+import { AddTransactionDialog } from '@/components/AddTransactionDialog';
+import { TransactionDetailDialog } from '@/components/TransactionDetailDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select';
 import { Filter, Plus } from 'lucide-react';
-import { toast } from 'sonner';
+import type { Transaction } from '@/types/ledger';
 
-type Row = { type: 'divider'; label: string; key: string } | { type: 'day'; label: string; key: string } | { type: 'tx'; tx: any; key: number };
+// One group per calendar day — rendered as its own bordered card with the
+// day's label ("Today" / "Yesterday" / a formatted date) above it.
+interface TxGroup {
+  date: string;
+  label: string;
+  transactions: Transaction[];
+}
 
 export default function TransactionsPage() {
   const data = useLedgerStore(s => s.data)!;
-  const addTransaction = useLedgerStore(s => s.addTransaction);
-  const updateTransaction = useLedgerStore(s => s.updateTransaction);
-  const deleteTransaction = useLedgerStore(s => s.deleteTransaction);
+  const recordAccountChipSelection = useLedgerStore(s => s.recordAccountChipSelection);
 
+  // Which transaction's detail/edit dialog is open — see
+  // TransactionDetailDialog.tsx, which owns everything else about that flow
+  // (view/edit toggle, delete confirmation, the Commands it needs).
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<{ id: number; title: string } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -41,9 +57,38 @@ export default function TransactionsPage() {
     return map;
   }, [data.groupTransactions]);
 
+  // Quick-filter chips for the base asset account's own subtree (see
+  // getAssetAccountChips) — most-frequently-selected first.
+  const assetChips = useMemo(
+    () =>
+      getAssetAccountChips({
+        accounts: data.accounts,
+        baseAssetAccountId: data.settings.baseAssetAccountId,
+        chipCounts: data.settings.accountChipCounts,
+        defaultAccountId: data.settings.defaultAccountId
+      }),
+    [
+      data.accounts,
+      data.settings.baseAssetAccountId,
+      data.settings.accountChipCounts,
+      data.settings.defaultAccountId
+    ]
+  );
+
+  function handleChipClick(accountId: string) {
+    if (filterFrom === accountId) {
+      setFilterFrom('');
+      return;
+    }
+    setFilterFrom(accountId);
+    recordAccountChipSelection(accountId);
+  }
+
   const sorted = useMemo(() => {
     const dir = sortOrder === 'asc' ? 1 : -1;
-    return [...data.transactions].sort((a, b) => dir * (a.date || '').localeCompare(b.date || '') || dir * (a.id - b.id));
+    return [...data.transactions].sort(
+      (a, b) => dir * (a.date || '').localeCompare(b.date || '') || dir * (a.id - b.id)
+    );
   }, [data.transactions, sortOrder]);
 
   const filtered = useMemo(() => {
@@ -53,7 +98,11 @@ export default function TransactionsPage() {
       if (filterTo && t.to !== filterTo) return false;
       if (filterDateFrom && t.date < filterDateFrom) return false;
       if (filterDateTo && t.date > filterDateTo) return false;
-      if (filterGroupId && (!linkByTxId.get(t.id) || linkByTxId.get(t.id)!.groupId !== Number(filterGroupId))) return false;
+      if (
+        filterGroupId &&
+        (!linkByTxId.get(t.id) || linkByTxId.get(t.id)!.groupId !== Number(filterGroupId))
+      )
+        return false;
       if (q) {
         const fromName = accountName(data.accounts, t.from).toLowerCase();
         const toName = accountName(data.accounts, t.to).toLowerCase();
@@ -67,29 +116,43 @@ export default function TransactionsPage() {
       }
       return true;
     });
-  }, [sorted, searchQuery, filterFrom, filterTo, filterDateFrom, filterDateTo, filterGroupId, data.accounts, linkByTxId]);
+  }, [
+    sorted,
+    searchQuery,
+    filterFrom,
+    filterTo,
+    filterDateFrom,
+    filterDateTo,
+    filterGroupId,
+    data.accounts,
+    linkByTxId
+  ]);
 
-  const rows = useMemo(() => {
+  const groups = useMemo(() => {
     const today = new Date();
-    const out: Row[] = [];
-    let lastBucket: string | null = null;
-    let lastDay: string | null = null;
+    const out: TxGroup[] = [];
+    let current: TxGroup | null = null;
     filtered.forEach(t => {
-      const bucket = dateBucket(t.date, today);
-      if (bucket !== lastBucket) {
-        out.push({ type: 'divider', label: bucket, key: `divider-${bucket}-${t.id}` });
-        lastBucket = bucket;
-        lastDay = null;
+      if (!current || current.date !== t.date) {
+        current = {
+          date: t.date,
+          label: dayGroupLabel(t.date, today),
+          transactions: []
+        };
+        out.push(current);
       }
-      const showDay = bucket !== 'Today' && bucket !== 'Yesterday' && t.date !== lastDay;
-      if (showDay) out.push({ type: 'day', label: formatDayLabel(t.date), key: `day-${t.date}-${t.id}` });
-      lastDay = t.date;
-      out.push({ type: 'tx', tx: t, key: t.id });
+      current.transactions.push(t);
     });
     return out;
   }, [filtered]);
 
-  const activeFilterCount = [filterFrom, filterTo, filterDateFrom, filterDateTo, filterGroupId].filter(Boolean).length;
+  const activeFilterCount = [
+    filterFrom,
+    filterTo,
+    filterDateFrom,
+    filterDateTo,
+    filterGroupId
+  ].filter(Boolean).length;
 
   function clearFilters() {
     setFilterFrom('');
@@ -98,12 +161,6 @@ export default function TransactionsPage() {
     setFilterDateTo('');
     setFilterGroupId('');
   }
-
-  const editing = editingId != null ? data.transactions.find(t => t.id === editingId) : null;
-  const editingLink = editing ? linkByTxId.get(editing.id) : null;
-  const editingInitial: TransactionFormInitial | null = editing
-    ? { ...editing, groupId: editingLink ? editingLink.groupId : null, splits: editingLink ? editingLink.splits : null }
-    : null;
 
   return (
     // `h-full` + `min-h-0`: fills exactly the height App.tsx's `<main>`
@@ -115,20 +172,19 @@ export default function TransactionsPage() {
     // item, so it can never move independently of the rest of the page —
     // only the list section has `overflow-y-auto`.
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-col gap-4 p-4 pb-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Transactions</h2>
-          {/* On mobile this collapses to the floating "+" button below,
-              hovering over the list above the bottom nav — the full-text
-              button only makes sense once BottomNav has become a top bar
-              (see BottomNav.tsx's md: variants) and there's no bottom edge
-              to float above. */}
-          <Button size="sm" className="hidden md:inline-flex" onClick={() => setShowAdd(true)}><Plus className="mr-1 h-4 w-4" />Add expense</Button>
-        </div>
-
+      <div className="flex flex-col gap-4 p-4 pb-0">
         <div className="flex items-center gap-2">
-          <Input placeholder="Search title, from, or to…" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
-          <Button variant={activeFilterCount > 0 ? 'default' : 'outline'} size="icon" className="relative shrink-0" onClick={() => setShowFilter(true)}>
+          <Input
+            placeholder="Search title, from, or to…"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+          />
+          <Button
+            variant={activeFilterCount > 0 ? 'default' : 'outline'}
+            size="icon"
+            className="relative shrink-0"
+            onClick={() => setShowFilter(true)}
+          >
             <Filter className="h-4 w-4" />
             {activeFilterCount > 0 && (
               <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] text-destructive-foreground">
@@ -137,35 +193,98 @@ export default function TransactionsPage() {
             )}
           </Button>
         </div>
+        {assetChips.length > 0 && (
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {assetChips.map(a => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => handleChipClick(a.id)}
+                className={cn(
+                  'shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  filterFrom === a.id
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-input bg-background hover:bg-accent'
+                )}
+              >
+                {a.title}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center justify-center">
+          <Button size="sm" className="hidden md:inline-flex" onClick={() => setShowAdd(true)}>
+            <Plus className="mr-1 h-4 w-4" />
+            Add expense
+          </Button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        {data.transactions.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No expenses yet. Tap "Add expense" to create your first one.</p>}
-        {data.transactions.length > 0 && filtered.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No expenses match your search or filters.</p>}
+        {data.transactions.length === 0 && (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No expenses yet. Tap "Add expense" to create your first one.
+          </p>
+        )}
+        {data.transactions.length > 0 && filtered.length === 0 && (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No expenses match your search or filters.
+          </p>
+        )}
 
-        <div className="flex flex-col">
-          {rows.map(row => {
-            if (row.type === 'divider') return <div key={row.key} className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground first:mt-0">{row.label}</div>;
-            if (row.type === 'day') return <div key={row.key} className="mb-1 mt-2 text-xs text-muted-foreground">{row.label}</div>;
-            const t = row.tx;
-            const link = linkByTxId.get(t.id);
-            return (
-              <button
-                key={row.key}
-                className="flex items-center justify-between gap-3 border-b py-2.5 text-left last:border-b-0 hover:bg-accent/50"
-                onClick={() => setEditingId(t.id)}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{t.title}</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {accountName(data.accounts, t.from)} → {accountName(data.accounts, t.to)}
-                    {link && <> · <Badge variant="secondary" className="ml-1 align-middle">{groupName(data.groups, link.groupId)}</Badge></>}
-                  </div>
-                </div>
-                <div className="shrink-0 font-medium tabular-nums">{formatAmount(t.amount)}</div>
-              </button>
-            );
-          })}
+        <div className="flex flex-col gap-4">
+          {groups.map(group => (
+            <div key={group.date}>
+              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {group.label}
+              </div>
+              {/* `overflow-hidden` clips each row's own corners to this
+                  container's `rounded-lg`; rows use `border-b last:border-b-0`
+                  for the thin separators between them, same trick as the
+                  card's outer border replacing the old flat `border-b` list. */}
+              <div className="overflow-hidden rounded-lg border">
+                {group.transactions.map(t => {
+                  const link = linkByTxId.get(t.id);
+                  const hasBaseAccount = !!data.settings.baseAssetAccountId;
+                  const signed = getSignedAmount({
+                    transaction: t,
+                    baseAssetAccountId: data.settings.baseAssetAccountId
+                  });
+                  return (
+                    <button
+                      key={t.id}
+                      className="flex w-full items-center justify-between gap-3 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50"
+                      onClick={() => setEditingId(t.id)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{t.title}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {accountName(data.accounts, t.from)} → {accountName(data.accounts, t.to)}
+                          {link && (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <Badge variant="secondary" className="ml-1 align-middle">
+                                {groupName(data.groups, link.groupId)}
+                              </Badge>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div
+                        className={cn(
+                          'shrink-0 font-medium tabular-nums',
+                          hasBaseAccount && (signed < 0 ? 'text-destructive' : 'text-emerald-600')
+                        )}
+                      >
+                        {formatAmount(signed, data.settings.mainCurrency)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -182,106 +301,122 @@ export default function TransactionsPage() {
         <Plus className="h-6 w-6" />
       </Button>
 
-      {/* onOpenAutoFocus is suppressed here (but not on the "Add expense"
-          dialog below): this dialog doubles as a read-only detail view of
-          an existing expense, so auto-focusing/auto-selecting the Title
-          field's text the instant it opens doesn't make sense the way it
-          does for a blank "new expense" form. */}
-      <Dialog open={!!editing} onOpenChange={open => !open && setEditingId(null)}>
-        <DialogContent onOpenAutoFocus={e => e.preventDefault()}>
-          <DialogHeader><DialogTitle>Edit expense</DialogTitle></DialogHeader>
-          {editingInitial && (
-            <TransactionForm
-              accounts={data.accounts}
-              groups={data.groups}
-              transactions={data.transactions}
-              initial={editingInitial}
-              onSave={patch => { updateTransaction(editingInitial.id, patch); setEditingId(null); toast('Expense updated.'); }}
-              onCancel={() => setEditingId(null)}
-              onDelete={() => {
-                setEditingId(null);
-                setPendingDelete({ id: editingInitial.id, title: editingInitial.title });
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmDialog
-        open={!!pendingDelete}
-        onOpenChange={open => !open && setPendingDelete(null)}
-        title={pendingDelete ? `Delete "${pendingDelete.title}"?` : 'Delete expense?'}
-        description="This cannot be undone."
-        confirmLabel="Delete"
-        onConfirm={() => {
-          if (!pendingDelete) return;
-          deleteTransaction(pendingDelete.id);
-          toast('Expense deleted.');
-        }}
+      <TransactionDetailDialog
+        transactionId={editingId}
+        accounts={data.accounts}
+        groups={data.groups}
+        groupTransactions={data.groupTransactions}
+        settings={data.settings}
+        transactions={data.transactions}
+        onClose={() => setEditingId(null)}
       />
 
-      <Dialog open={showAdd} onOpenChange={setShowAdd}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Add expense</DialogTitle></DialogHeader>
-          <TransactionForm
-            accounts={data.accounts}
-            groups={data.groups}
-            settings={data.settings}
-            transactions={data.transactions}
-            onSave={tx => { addTransaction(tx); setShowAdd(false); toast('Expense added.'); }}
-            onCancel={() => setShowAdd(false)}
-          />
-        </DialogContent>
-      </Dialog>
+      <AddTransactionDialog
+        open={showAdd}
+        onOpenChange={setShowAdd}
+        accounts={data.accounts}
+        groups={data.groups}
+        settings={data.settings}
+        transactions={data.transactions}
+      />
 
       <Dialog open={showFilter} onOpenChange={setShowFilter}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Filter expenses</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Filter expenses</DialogTitle>
+          </DialogHeader>
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Sort by date</span>
               <div className="flex gap-2">
-                <Button type="button" variant={sortOrder === 'desc' ? 'default' : 'outline'} size="sm" onClick={() => setSortOrder('desc')}>Newest first</Button>
-                <Button type="button" variant={sortOrder === 'asc' ? 'default' : 'outline'} size="sm" onClick={() => setSortOrder('asc')}>Oldest first</Button>
+                <Button
+                  type="button"
+                  variant={sortOrder === 'desc' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setSortOrder('desc')}
+                >
+                  Newest first
+                </Button>
+                <Button
+                  type="button"
+                  variant={sortOrder === 'asc' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setSortOrder('asc')}
+                >
+                  Oldest first
+                </Button>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium">From account</span>
-                <AccountPicker accounts={data.accounts} value={filterFrom} onChange={setFilterFrom} placeholder="Any account" allowClear />
+                <AccountPicker
+                  accounts={data.accounts}
+                  value={filterFrom}
+                  onChange={setFilterFrom}
+                  placeholder="Any account"
+                  allowClear
+                />
               </div>
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium">To account</span>
-                <AccountPicker accounts={data.accounts} value={filterTo} onChange={setFilterTo} placeholder="Any account" allowClear />
+                <AccountPicker
+                  accounts={data.accounts}
+                  value={filterTo}
+                  onChange={setFilterTo}
+                  placeholder="Any account"
+                  allowClear
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium">From date</span>
-                <Input type="date" value={filterDateFrom} onChange={e => setFilterDateFrom(e.target.value)} />
+                <Input
+                  type="date"
+                  value={filterDateFrom}
+                  onChange={e => setFilterDateFrom(e.target.value)}
+                />
               </div>
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium">To date</span>
-                <Input type="date" value={filterDateTo} onChange={e => setFilterDateTo(e.target.value)} />
+                <Input
+                  type="date"
+                  value={filterDateTo}
+                  onChange={e => setFilterDateTo(e.target.value)}
+                />
               </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Budget</span>
-              <Select value={filterGroupId || '__any'} onValueChange={v => setFilterGroupId(v === '__any' ? '' : v)}>
-                <SelectTrigger><SelectValue placeholder="Any budget" /></SelectTrigger>
+              <Select
+                value={filterGroupId || '__any'}
+                onValueChange={v => setFilterGroupId(v === '__any' ? '' : v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Any budget" />
+                </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__any">Any budget</SelectItem>
-                  {data.groups.map(g => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
+                  {data.groups.map(g => (
+                    <SelectItem key={g.id} value={String(g.id)}>
+                      {g.name}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
 
             <div className="flex items-center justify-between pt-1">
-              <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>
-              <Button type="button" onClick={() => setShowFilter(false)}>Done</Button>
+              <Button type="button" variant="ghost" onClick={clearFilters}>
+                Clear filters
+              </Button>
+              <Button type="button" onClick={() => setShowFilter(false)}>
+                Done
+              </Button>
             </div>
           </div>
         </DialogContent>

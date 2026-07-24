@@ -16,7 +16,10 @@
     "cap:ios": "npm run cap:sync && npx cap open ios",
     "rebuild:electron": "electron-rebuild -f -w better-sqlite3",
     "postinstall": "electron-rebuild -f -w better-sqlite3 || echo 'electron-rebuild failed — run the rebuild:electron script manually (needs Xcode Command Line Tools) before using the Electron build. Web dev is unaffected.'",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky"
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^6.0.2",
@@ -59,20 +62,32 @@
     "concurrently": "^8.2.2",
     "electron": "^31.4.0",
     "electron-builder": "^24.13.3",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.2.0",
     "postcss": "^8.4.41",
-    "wait-on": "^7.2.0",
+    "prettier": "^3.9.6",
+    "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^3.4.10",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.5.4",
-    "vite": "^5.4.2"
+    "vite": "^5.4.2",
+    "wait-on": "^7.2.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx,cjs,mjs,json,css}": "prettier --write"
   },
   "build": {
     "appId": "com.simpleledger.app",
     "productName": "SimpleLedger",
-    "files": ["dist/**/*", "electron/**/*"],
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
     "mac": {
       "category": "public.app-category.finance",
-      "target": ["dmg"]
+      "target": [
+        "dmg"
+      ]
     }
   }
 }
