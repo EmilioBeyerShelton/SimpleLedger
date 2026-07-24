@@ -1,0 +1,16 @@
+# Generated / vendored — see .claude/CLAUDE.md's commit-hygiene rule.
+dist
+dist-electron
+ios
+node_modules
+package-lock.json
+
+# Hand-wrapped prose with deliberate line breaks — Prettier's markdown
+# formatter would reflow it to printWidth and lose that.
+*.md
+
+# electron/main.cjs hand-duplicates src/lib/db/schema.ts + mapping.ts and
+# is intentionally kept byte-close to those files for easy diffing (see
+# .claude/CLAUDE.md rule #9) — leave both untouched by the formatter so a
+# "KEEP IN SYNC" diff isn't obscured by incidental reformatting.
+electron/main.cjs
