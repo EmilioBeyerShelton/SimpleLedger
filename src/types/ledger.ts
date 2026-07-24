@@ -63,6 +63,16 @@ export interface Settings {
    * across reloads (it's part of LedgerData, not view state) so the
    * keep/delete prompt reappears on every visit until resolved. */
   isDemoData?: boolean;
+  /** Symbol/code appended to every formatted amount, e.g. "€", "$", "CHF". */
+  mainCurrency: string;
+  /** An account id whose subtree marks "your own money" for display
+   * purposes. A transaction is shown negative when its `from` account is
+   * this account, or is on its path (i.e. `from` equals this id or starts
+   * with `id + "."`) — meaning it's a spend out of the base asset account
+   * or one of its descendants. Every other transaction (including income
+   * into the base account) is shown positive. `null` disables the sign
+   * entirely, keeping every amount unsigned. */
+  baseAssetAccountId: string | null;
 }
 
 export interface LedgerData {

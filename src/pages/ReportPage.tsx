@@ -125,7 +125,7 @@ export default function ReportPage() {
               between {dateFrom || '…'} and {dateTo || '…'}
             </>
           )}{' '}
-          — total {formatAmount(total)}
+          — total {formatAmount(total, data.settings.mainCurrency)}
         </p>
 
         <div className="flex gap-2">
@@ -151,10 +151,14 @@ export default function ReportPage() {
           slices.length === 0 ? (
             <p className="text-sm text-muted-foreground">No matching expenses.</p>
           ) : (
-            <PieChart slices={slices} />
+            <PieChart slices={slices} currency={data.settings.mainCurrency} />
           )
         ) : (
-          <SankeyChart nodes={sankeyData.nodes} links={sankeyData.links} />
+          <SankeyChart
+            nodes={sankeyData.nodes}
+            links={sankeyData.links}
+            currency={data.settings.mainCurrency}
+          />
         )}
       </div>
     </div>

@@ -88,9 +88,12 @@ export default function AccountsPage() {
                   <div className="truncate text-xs text-muted-foreground">{a.id}</div>
                 </div>
                 <div
-                  className={cn('shrink-0 font-medium tabular-nums', bal < 0 && 'text-destructive')}
+                  className={cn(
+                    'shrink-0 font-medium tabular-nums',
+                    bal < 0 ? 'text-destructive' : bal > 0 && 'text-emerald-600'
+                  )}
                 >
-                  {formatAmount(bal)}
+                  {formatAmount(bal, data.settings.mainCurrency)}
                 </div>
               </button>
             );

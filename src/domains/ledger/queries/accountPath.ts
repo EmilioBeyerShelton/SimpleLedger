@@ -24,19 +24,36 @@ export interface SuggestAccountPathsParams {
   input: string;
 }
 
-// Path-typeahead for the "add account" form's Path field, scoped to
-// whichever depth the user is currently typing — never a whole descendant
-// subtree. E.g. against accounts "expenses.groceries.edeka" and
-// "expenses.rent":
+export interface AccountPathSuggestion {
+  path: string;
+  /** True when some account sits deeper than `path` on the same branch
+   * (i.e. `path` is an infix node, not a leaf) — callers use this to show
+   * a "…" hint that picking `path` still covers a whole subtree. */
+  hasChildren: boolean;
+}
+
+function pathHasChildren(accounts: Account[], path: string): boolean {
+  return accounts.some(a => a.id !== path && a.id.startsWith(path + '.'));
+}
+
+// Path-typeahead for the "add account" form's Path field (and
+// AccountPathPicker), scoped to whichever depth the user is currently
+// typing — never a whole descendant subtree. E.g. against accounts
+// "expenses.groceries.edeka" and "expenses.rent":
+//   ""           -> ["expenses"]                          (empty input: every root)
 //   "exp"        -> ["expenses"]                          (depth 1 only)
 //   "expenses.g" -> ["expenses.groceries"]                 (depth 2 only)
 //   "expenses."  -> ["expenses", "expenses.groceries", "expenses.rent"]
 // The trailing-dot case additionally offers the completed parent path
 // itself (`expenses`), since a trailing "." means that segment is already
-// fully typed and could be exactly what the user wants to save as-is.
-export function suggestAccountPaths({ accounts, input }: SuggestAccountPathsParams): string[] {
+// fully typed and could be exactly what the user wants to save as-is. An
+// empty input behaves the same way at depth 1 — every root segment,
+// falling out of the same logic below rather than a special case.
+export function suggestAccountPaths({
+  accounts,
+  input
+}: SuggestAccountPathsParams): AccountPathSuggestion[] {
   const normalized = String(input || '').toLowerCase();
-  if (!normalized) return [];
 
   const segments = normalized.split('.');
   const depth = segments.length;
@@ -67,5 +84,5 @@ export function suggestAccountPaths({ accounts, input }: SuggestAccountPathsPara
     results.add(accSegments.slice(0, depth).join('.'));
   }
 
-  return [...results].sort();
+  return [...results].sort().map(path => ({ path, hasChildren: pathHasChildren(accounts, path) }));
 }

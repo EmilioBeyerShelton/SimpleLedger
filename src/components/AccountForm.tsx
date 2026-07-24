@@ -54,6 +54,14 @@ export function AccountForm({
     setPathOpen(false);
   }
 
+  // Clicking the "…" hint on an infix node drills in one level instead of
+  // committing that node itself — same as typing the "." by hand — so the
+  // dropdown immediately re-filters to its children.
+  function expandPathSuggestion(path: string) {
+    setIdText(path + '.');
+    setPathOpen(true);
+  }
+
   function handlePathBlur() {
     // Same trick as AccountPicker: delay the close so a click on a
     // suggestion (which blurs the input first) still registers.
@@ -113,16 +121,31 @@ export function AccountForm({
           />
           {pathOpen && pathSuggestions.length > 0 && (
             <div className="absolute z-40 mt-1 max-h-48 w-full overflow-y-auto rounded-md border bg-popover shadow-md">
-              {pathSuggestions.map(p => (
+              {pathSuggestions.map(s => (
                 <div
-                  key={p}
-                  className="cursor-pointer px-3 py-2 text-sm hover:bg-accent"
-                  onMouseDown={e => {
-                    e.preventDefault();
-                    selectPathSuggestion(p);
-                  }}
+                  key={s.path}
+                  className="flex items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-accent"
                 >
-                  {p}
+                  <span
+                    className="flex-1 cursor-pointer"
+                    onMouseDown={e => {
+                      e.preventDefault();
+                      selectPathSuggestion(s.path);
+                    }}
+                  >
+                    {s.path}
+                  </span>
+                  {s.hasChildren && (
+                    <span
+                      className="cursor-pointer px-1 text-muted-foreground hover:text-foreground"
+                      onMouseDown={e => {
+                        e.preventDefault();
+                        expandPathSuggestion(s.path);
+                      }}
+                    >
+                      …
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

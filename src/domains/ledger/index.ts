@@ -29,12 +29,14 @@ export type { DeleteAccountResult } from './commands/deleteAccount';
 export { getAccountBalance } from './queries/accountBalance';
 export type { GetAccountBalanceParams } from './queries/accountBalance';
 export { normalizeAccountId, suggestAccountPaths } from './queries/accountPath';
-export type { SuggestAccountPathsParams } from './queries/accountPath';
+export type { SuggestAccountPathsParams, AccountPathSuggestion } from './queries/accountPath';
 export { suggestToAccount, rankToAccounts } from './queries/classifyAccount';
 export type {
   AccountSuggestion,
   SuggestToAccountParams,
   RankToAccountsParams
 } from './queries/classifyAccount';
+export { getSignedAmount } from './queries/transactionSign';
+export type { GetSignedAmountParams } from './queries/transactionSign';
 
 export type { Account, Transaction, TransactionFormPayload, AccountFormPayload } from './models';

@@ -39,7 +39,7 @@ function buildSlices(items: PieSlice[]) {
   });
 }
 
-export function PieChart({ slices }: { slices: PieSlice[] }) {
+export function PieChart({ slices, currency }: { slices: PieSlice[]; currency?: string }) {
   const built = buildSlices(slices);
   const total = slices.reduce((s, i) => s + i.value, 0);
   const r1 = 90,
@@ -67,7 +67,7 @@ export function PieChart({ slices }: { slices: PieSlice[] }) {
           textAnchor="middle"
           className="fill-foreground text-[16px] font-semibold"
         >
-          {formatAmount(total)}
+          {formatAmount(total, currency)}
         </text>
       </svg>
       <div className="flex w-full flex-col gap-1.5">
@@ -76,7 +76,7 @@ export function PieChart({ slices }: { slices: PieSlice[] }) {
             <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: s.color }} />
             <span className="flex-1 truncate">{s.label}</span>
             <span className="text-muted-foreground">
-              {formatAmount(s.value)} · {s.percent.toFixed(1)}%
+              {formatAmount(s.value, currency)} · {s.percent.toFixed(1)}%
             </span>
           </div>
         ))}

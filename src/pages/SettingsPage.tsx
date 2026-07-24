@@ -5,9 +5,11 @@
 import { useRef, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { AccountPicker } from '@/components/AccountPicker';
+import { AccountPathPicker } from '@/components/AccountPathPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -22,6 +24,8 @@ export default function SettingsPage() {
   const adapter = useLedgerStore(s => s.adapter);
   const fileStatus = useLedgerStore(s => s.fileStatus);
   const setDefaultAccount = useLedgerStore(s => s.setDefaultAccount);
+  const setMainCurrency = useLedgerStore(s => s.setMainCurrency);
+  const setBaseAssetAccount = useLedgerStore(s => s.setBaseAssetAccount);
   const connectExisting = useLedgerStore(s => s.connectExisting);
   const connectNew = useLedgerStore(s => s.connectNew);
   const reconnect = useLedgerStore(s => s.reconnect);
@@ -86,6 +90,40 @@ export default function SettingsPage() {
               onChange={setDefaultAccount}
               placeholder="Type or pick an account"
             />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Amounts</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <span className="text-sm text-muted-foreground">
+                Appended to every amount shown in the app.
+              </span>
+              <Input
+                value={data.settings.mainCurrency}
+                onChange={e => setMainCurrency(e.target.value)}
+                placeholder="€"
+                className="max-w-24"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className="text-sm text-muted-foreground">
+                Base asset account — expenses leaving this account (or any account on its path) are
+                shown negative, everything else positive. Any node on the path works, e.g. "assets"
+                covers every account under it, not just one specific account.
+              </span>
+              <AccountPathPicker
+                accounts={data.accounts}
+                value={data.settings.baseAssetAccountId ?? ''}
+                onChange={path => setBaseAssetAccount(path || null)}
+                placeholder="e.g. assets"
+                allowClear
+                clearLabel="No base account"
+              />
+            </div>
           </CardContent>
         </Card>
 

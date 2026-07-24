@@ -145,12 +145,14 @@ export function SankeyChart({
   nodes,
   links,
   width,
-  height
+  height,
+  currency
 }: {
   nodes: SankeyNode[];
   links: SankeyLink[];
   width?: number;
   height?: number;
+  currency?: string;
 }) {
   const w = width || 760;
   const h = height || Math.min(520, Math.max(260, nodes.length * 24));
@@ -173,7 +175,7 @@ export function SankeyChart({
         {builtLinks.map((l, i) => (
           <path key={i} d={l.path} fill={colorFor(l.source)} fillOpacity={0.35} stroke="none">
             <title>
-              {l.source} → {l.target}: {formatAmount(l.value)}
+              {l.source} → {l.target}: {formatAmount(l.value, currency)}
             </title>
           </path>
         ))}
@@ -183,13 +185,13 @@ export function SankeyChart({
           const needsLeader = Math.abs(lp.y - trueCenterY) > 1.5;
           const twoLine = lp.gap >= TWO_LINE_GAP;
           const textX = n.x + nodeWidth + 6;
-          const labelText = twoLine ? n.label : `${n.label} · ${formatAmount(n.value)}`;
+          const labelText = twoLine ? n.label : `${n.label} · ${formatAmount(n.value, currency)}`;
 
           return (
             <g key={n.id}>
               <rect x={n.x} y={n.y} width={nodeWidth} height={n.h} rx={2} fill={colorFor(n.id)}>
                 <title>
-                  {n.label}: {formatAmount(n.value)}
+                  {n.label}: {formatAmount(n.value, currency)}
                 </title>
               </rect>
               {needsLeader && (
@@ -217,7 +219,7 @@ export function SankeyChart({
                   textAnchor="start"
                   className="fill-muted-foreground text-[10px]"
                 >
-                  {formatAmount(n.value)}
+                  {formatAmount(n.value, currency)}
                 </text>
               )}
             </g>

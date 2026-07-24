@@ -16,7 +16,9 @@ export function defaultData(): LedgerData {
     settings: {
       defaultAccountId: 'assets.bank_accounts.checkings',
       hasSeenWelcome: false,
-      isDemoData: false
+      isDemoData: false,
+      mainCurrency: '€',
+      baseAssetAccountId: null
     }
   };
 }
@@ -159,7 +161,15 @@ export function normalize(parsed: unknown): LedgerData {
         : base.settings.defaultAccountId,
     hasSeenWelcome:
       typeof settingsIn.hasSeenWelcome === 'boolean' ? settingsIn.hasSeenWelcome : hasContent,
-    isDemoData: typeof settingsIn.isDemoData === 'boolean' ? settingsIn.isDemoData : false
+    isDemoData: typeof settingsIn.isDemoData === 'boolean' ? settingsIn.isDemoData : false,
+    mainCurrency:
+      typeof settingsIn.mainCurrency === 'string' && settingsIn.mainCurrency
+        ? settingsIn.mainCurrency
+        : base.settings.mainCurrency,
+    baseAssetAccountId:
+      typeof settingsIn.baseAssetAccountId === 'string' && settingsIn.baseAssetAccountId
+        ? mapAccountRef(settingsIn.baseAssetAccountId)
+        : base.settings.baseAssetAccountId
   };
 
   return { accounts, transactions, groups, groupTransactions, settings };

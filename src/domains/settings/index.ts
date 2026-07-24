@@ -6,6 +6,8 @@ import { createLoadDemoData } from './commands/loadDemoData';
 import { createClearData } from './commands/clearData';
 import { createDismissWelcome } from './commands/dismissWelcome';
 import { createKeepDemoData } from './commands/keepDemoData';
+import { createSetMainCurrency } from './commands/setMainCurrency';
+import { createSetBaseAssetAccount } from './commands/setBaseAssetAccount';
 
 export function createSettingsCommands(repo: Repository) {
   return {
@@ -13,6 +15,8 @@ export function createSettingsCommands(repo: Repository) {
     loadDemoData: createLoadDemoData(repo),
     clearData: createClearData(repo),
     dismissWelcome: createDismissWelcome(repo),
-    keepDemoData: createKeepDemoData(repo)
+    keepDemoData: createKeepDemoData(repo),
+    setMainCurrency: createSetMainCurrency(repo),
+    setBaseAssetAccount: createSetBaseAssetAccount(repo)
   };
 }

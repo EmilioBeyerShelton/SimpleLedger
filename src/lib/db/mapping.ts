@@ -134,7 +134,9 @@ export function settingsToRows(settings: LedgerData['settings']): SettingRow[] {
   return [
     { key: 'defaultAccountId', value: settings.defaultAccountId },
     { key: 'hasSeenWelcome', value: settings.hasSeenWelcome ? '1' : '0' },
-    { key: 'isDemoData', value: settings.isDemoData ? '1' : '0' }
+    { key: 'isDemoData', value: settings.isDemoData ? '1' : '0' },
+    { key: 'mainCurrency', value: settings.mainCurrency },
+    { key: 'baseAssetAccountId', value: settings.baseAssetAccountId }
   ];
 }
 
@@ -150,6 +152,8 @@ export function rowsToSettings(rows: SettingRow[]): LedgerData['settings'] {
   return {
     defaultAccountId: byKey.get('defaultAccountId') ?? null,
     hasSeenWelcome: byKey.has('hasSeenWelcome') ? byKey.get('hasSeenWelcome') === '1' : true,
-    isDemoData: byKey.get('isDemoData') === '1'
+    isDemoData: byKey.get('isDemoData') === '1',
+    mainCurrency: byKey.get('mainCurrency') || '€',
+    baseAssetAccountId: byKey.get('baseAssetAccountId') ?? null
   };
 }

@@ -135,7 +135,9 @@ export function generateDemoData(): LedgerData {
     settings: {
       defaultAccountId: 'assets.bank_accounts.checkings',
       hasSeenWelcome: true,
-      isDemoData: true
+      isDemoData: true,
+      mainCurrency: '€',
+      baseAssetAccountId: null
     }
   };
 }

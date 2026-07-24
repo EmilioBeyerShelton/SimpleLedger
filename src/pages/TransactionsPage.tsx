@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { accountName, dayGroupLabel, formatAmount, groupName } from '@/lib/utils/format';
+import { getSignedAmount } from '@/domains/ledger';
+import { cn } from '@/lib/utils';
 import { AccountPicker } from '@/components/AccountPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TransactionDetail } from '@/components/TransactionDetail';
@@ -215,6 +217,11 @@ export default function TransactionsPage() {
               <div className="overflow-hidden rounded-lg border">
                 {group.transactions.map(t => {
                   const link = linkByTxId.get(t.id);
+                  const hasBaseAccount = !!data.settings.baseAssetAccountId;
+                  const signed = getSignedAmount({
+                    transaction: t,
+                    baseAssetAccountId: data.settings.baseAssetAccountId
+                  });
                   return (
                     <button
                       key={t.id}
@@ -239,8 +246,13 @@ export default function TransactionsPage() {
                           )}
                         </div>
                       </div>
-                      <div className="shrink-0 font-medium tabular-nums">
-                        {formatAmount(t.amount)}
+                      <div
+                        className={cn(
+                          'shrink-0 font-medium tabular-nums',
+                          hasBaseAccount && (signed < 0 ? 'text-destructive' : 'text-emerald-600')
+                        )}
+                      >
+                        {formatAmount(signed, data.settings.mainCurrency)}
                       </div>
                     </button>
                   );
@@ -287,6 +299,7 @@ export default function TransactionsPage() {
               transaction={editingInitial}
               accounts={data.accounts}
               groups={data.groups}
+              settings={data.settings}
               onEdit={() => setIsEditingTx(true)}
               onClose={() => {
                 setEditingId(null);

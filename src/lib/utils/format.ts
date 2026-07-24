@@ -22,9 +22,13 @@ export function todayStr(): string {
   return new Date(d.getTime() - tzOffset).toISOString().slice(0, 10);
 }
 
-export function formatAmount(amount: number): string {
+export function formatAmount(amount: number, currency?: string): string {
   const n = Number(amount) || 0;
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatted = n.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return currency ? `${formatted} ${currency}` : formatted;
 }
 
 export function formatDate(str: string): string {

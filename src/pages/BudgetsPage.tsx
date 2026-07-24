@@ -108,7 +108,9 @@ export default function BudgetsPage() {
 
               <div className="mt-3 flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">Total spent</span>
-                <span className="font-medium tabular-nums">{formatAmount(spent)}</span>
+                <span className="font-medium tabular-nums">
+                  {formatAmount(spent, data.settings.mainCurrency)}
+                </span>
               </div>
 
               {hasBudget ? (
@@ -129,8 +131,8 @@ export default function BudgetsPage() {
                     )}
                   >
                     {overBudget
-                      ? `${formatAmount(spent - g.budget!)} over ${formatAmount(g.budget!)} budget`
-                      : `${formatAmount(g.budget! - spent)} left of ${formatAmount(g.budget!)}`}
+                      ? `${formatAmount(spent - g.budget!, data.settings.mainCurrency)} over ${formatAmount(g.budget!, data.settings.mainCurrency)} budget`
+                      : `${formatAmount(g.budget! - spent, data.settings.mainCurrency)} left of ${formatAmount(g.budget!, data.settings.mainCurrency)}`}
                   </div>
                 </div>
               ) : (
@@ -152,7 +154,9 @@ export default function BudgetsPage() {
                 {g.members.map(m => (
                   <div key={m} className="flex justify-between text-sm">
                     <span>{m}</span>
-                    <span className="tabular-nums">{formatAmount(totals[m] || 0)}</span>
+                    <span className="tabular-nums">
+                      {formatAmount(totals[m] || 0, data.settings.mainCurrency)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -181,7 +185,9 @@ export default function BudgetsPage() {
                       <span>
                         {formatDate(t.date)} · {t.title}
                       </span>
-                      <span className="tabular-nums">{formatAmount(t.amount)}</span>
+                      <span className="tabular-nums">
+                        {formatAmount(t.amount, data.settings.mainCurrency)}
+                      </span>
                     </div>
                   ))}
                 </div>
