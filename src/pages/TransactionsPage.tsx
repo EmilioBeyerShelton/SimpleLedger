@@ -5,6 +5,7 @@ import { useLedgerStore } from '@/store/useLedgerStore';
 import { accountName, dateBucket, formatAmount, formatDayLabel, groupName } from '@/lib/utils/ledger';
 import { AccountPicker } from '@/components/AccountPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { TransactionDetail } from '@/components/TransactionDetail';
 import { TransactionForm, type TransactionFormInitial } from '@/components/TransactionForm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +24,11 @@ export default function TransactionsPage() {
   const deleteTransaction = useLedgerStore(s => s.deleteTransaction);
 
   const [editingId, setEditingId] = useState<number | null>(null);
+  // Tapping a row opens the dialog in read-only detail mode (TransactionDetail);
+  // its "Edit" button flips this to true, swapping in TransactionForm without
+  // closing/reopening the dialog. Reset alongside editingId whenever the
+  // dialog closes so it always reopens in detail mode for the next row.
+  const [isEditingTx, setIsEditingTx] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ id: number; title: string } | null>(null);
@@ -153,7 +159,7 @@ export default function TransactionsPage() {
               <button
                 key={row.key}
                 className="flex items-center justify-between gap-3 border-b py-2.5 text-left last:border-b-0 hover:bg-accent/50"
-                onClick={() => setEditingId(t.id)}
+                onClick={() => { setEditingId(t.id); setIsEditingTx(false); }}
               >
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{t.title}</div>
@@ -183,21 +189,30 @@ export default function TransactionsPage() {
       </Button>
 
       {/* onOpenAutoFocus is suppressed here (but not on the "Add expense"
-          dialog below): this dialog doubles as a read-only detail view of
-          an existing expense, so auto-focusing/auto-selecting the Title
-          field's text the instant it opens doesn't make sense the way it
-          does for a blank "new expense" form. */}
-      <Dialog open={!!editing} onOpenChange={open => !open && setEditingId(null)}>
+          dialog below): the dialog opens straight into the read-only detail
+          view, so there's nothing to focus/auto-select — and switching to
+          TransactionForm afterward (via "Edit") doesn't remount the dialog,
+          so this only ever matters once, at the initial open. */}
+      <Dialog open={!!editing} onOpenChange={open => { if (!open) { setEditingId(null); setIsEditingTx(false); } }}>
         <DialogContent onOpenAutoFocus={e => e.preventDefault()}>
-          <DialogHeader><DialogTitle>Edit expense</DialogTitle></DialogHeader>
-          {editingInitial && (
+          <DialogHeader><DialogTitle>{isEditingTx ? 'Edit expense' : 'Expense details'}</DialogTitle></DialogHeader>
+          {editingInitial && !isEditingTx && (
+            <TransactionDetail
+              transaction={editingInitial}
+              accounts={data.accounts}
+              groups={data.groups}
+              onEdit={() => setIsEditingTx(true)}
+              onClose={() => { setEditingId(null); setIsEditingTx(false); }}
+            />
+          )}
+          {editingInitial && isEditingTx && (
             <TransactionForm
               accounts={data.accounts}
               groups={data.groups}
               transactions={data.transactions}
               initial={editingInitial}
-              onSave={patch => { updateTransaction(editingInitial.id, patch); setEditingId(null); toast('Expense updated.'); }}
-              onCancel={() => setEditingId(null)}
+              onSave={patch => { updateTransaction(editingInitial.id, patch); setIsEditingTx(false); toast('Expense updated.'); }}
+              onCancel={() => setIsEditingTx(false)}
               onDelete={() => {
                 // Deliberately don't close the edit dialog here — Radix
                 // Dialogs nest cleanly (each has its own portal + focus/
@@ -221,6 +236,7 @@ export default function TransactionsPage() {
           if (!pendingDelete) return;
           deleteTransaction(pendingDelete.id);
           setEditingId(null);
+          setIsEditingTx(false);
           toast('Expense deleted.');
         }}
       />
