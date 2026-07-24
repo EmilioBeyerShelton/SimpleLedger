@@ -18,7 +18,9 @@
 //    place per-row amounts genuinely benefit from it.
 //  - `settings` is a single-row key/value table so the shape can grow
 //    (today it holds `defaultAccountId`, `hasSeenWelcome`, `isDemoData`,
-//    `mainCurrency`, `baseAssetAccountId`) without a migration.
+//    `mainCurrency`, `baseAssetAccountId`, `accountChipCounts` — the last
+//    one a JSON-text-encoded map, same trick as `groups.members` below)
+//    without a migration.
 //  - `transactions.photo` is a nullable TEXT column holding a base64
 //    `data:image/jpeg;base64,...` data URL, already downscaled+recompressed
 //    client-side (see src/lib/utils/image.ts) before it's ever written

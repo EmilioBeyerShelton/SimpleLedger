@@ -38,5 +38,7 @@ export type {
 } from './queries/classifyAccount';
 export { getSignedAmount } from './queries/transactionSign';
 export type { GetSignedAmountParams } from './queries/transactionSign';
+export { getAssetAccountChips } from './queries/assetAccountChips';
+export type { GetAssetAccountChipsParams } from './queries/assetAccountChips';
 
 export type { Account, Transaction, TransactionFormPayload, AccountFormPayload } from './models';

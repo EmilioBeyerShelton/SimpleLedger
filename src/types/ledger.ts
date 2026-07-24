@@ -73,6 +73,12 @@ export interface Settings {
    * into the base account) is shown positive. `null` disables the sign
    * entirely, keeping every amount unsigned. */
   baseAssetAccountId: string | null;
+  /** accountId -> number of times that account's quick-filter chip has been
+   * selected on the Transactions tab (see TransactionsPage's asset-account
+   * chip row). Optional/backfillable — an account with no entry here has
+   * simply never been picked yet, equivalent to a count of 0. Drives the
+   * chips' display order (most-selected first). */
+  accountChipCounts?: Record<string, number>;
 }
 
 export interface LedgerData {

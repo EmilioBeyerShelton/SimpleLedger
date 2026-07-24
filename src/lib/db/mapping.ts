@@ -136,8 +136,25 @@ export function settingsToRows(settings: LedgerData['settings']): SettingRow[] {
     { key: 'hasSeenWelcome', value: settings.hasSeenWelcome ? '1' : '0' },
     { key: 'isDemoData', value: settings.isDemoData ? '1' : '0' },
     { key: 'mainCurrency', value: settings.mainCurrency },
-    { key: 'baseAssetAccountId', value: settings.baseAssetAccountId }
+    { key: 'baseAssetAccountId', value: settings.baseAssetAccountId },
+    { key: 'accountChipCounts', value: JSON.stringify(settings.accountChipCounts ?? {}) }
   ];
+}
+
+function safeParseAccountChipCounts(raw: string | undefined): Record<string, number> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) out[key] = n;
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }
 
 export function rowsToSettings(rows: SettingRow[]): LedgerData['settings'] {
@@ -154,6 +171,7 @@ export function rowsToSettings(rows: SettingRow[]): LedgerData['settings'] {
     hasSeenWelcome: byKey.has('hasSeenWelcome') ? byKey.get('hasSeenWelcome') === '1' : true,
     isDemoData: byKey.get('isDemoData') === '1',
     mainCurrency: byKey.get('mainCurrency') || '€',
-    baseAssetAccountId: byKey.get('baseAssetAccountId') ?? null
+    baseAssetAccountId: byKey.get('baseAssetAccountId') ?? null,
+    accountChipCounts: safeParseAccountChipCounts(byKey.get('accountChipCounts') ?? undefined)
   };
 }

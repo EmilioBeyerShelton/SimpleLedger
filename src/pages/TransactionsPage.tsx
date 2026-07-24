@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { accountName, dayGroupLabel, formatAmount, groupName } from '@/lib/utils/format';
-import { getSignedAmount } from '@/domains/ledger';
+import { getAssetAccountChips, getSignedAmount } from '@/domains/ledger';
 import { cn } from '@/lib/utils';
 import { AccountPicker } from '@/components/AccountPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -37,6 +37,7 @@ export default function TransactionsPage() {
   const addTransaction = useLedgerStore(s => s.addTransaction);
   const updateTransaction = useLedgerStore(s => s.updateTransaction);
   const deleteTransaction = useLedgerStore(s => s.deleteTransaction);
+  const recordAccountChipSelection = useLedgerStore(s => s.recordAccountChipSelection);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   // Tapping a row opens the dialog in read-only detail mode (TransactionDetail);
@@ -64,6 +65,33 @@ export default function TransactionsPage() {
     data.groupTransactions.forEach(gt => map.set(gt.transactionId, gt));
     return map;
   }, [data.groupTransactions]);
+
+  // Quick-filter chips for the base asset account's own subtree (see
+  // getAssetAccountChips) — most-frequently-selected first.
+  const assetChips = useMemo(
+    () =>
+      getAssetAccountChips({
+        accounts: data.accounts,
+        baseAssetAccountId: data.settings.baseAssetAccountId,
+        chipCounts: data.settings.accountChipCounts,
+        defaultAccountId: data.settings.defaultAccountId
+      }),
+    [
+      data.accounts,
+      data.settings.baseAssetAccountId,
+      data.settings.accountChipCounts,
+      data.settings.defaultAccountId
+    ]
+  );
+
+  function handleChipClick(accountId: string) {
+    if (filterFrom === accountId) {
+      setFilterFrom('');
+      return;
+    }
+    setFilterFrom(accountId);
+    recordAccountChipSelection(accountId);
+  }
 
   const sorted = useMemo(() => {
     const dir = sortOrder === 'asc' ? 1 : -1;
@@ -184,6 +212,25 @@ export default function TransactionsPage() {
             )}
           </Button>
         </div>
+        {assetChips.length > 0 && (
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {assetChips.map(a => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => handleChipClick(a.id)}
+                className={cn(
+                  'shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  filterFrom === a.id
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-input bg-background hover:bg-accent'
+                )}
+              >
+                {a.title}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex items-center justify-center">
           <Button size="sm" className="hidden md:inline-flex" onClick={() => setShowAdd(true)}>
             <Plus className="mr-1 h-4 w-4" />
@@ -292,7 +339,9 @@ export default function TransactionsPage() {
       >
         <DialogContent onOpenAutoFocus={e => e.preventDefault()}>
           <DialogHeader>
-            <DialogTitle>{isEditingTx ? 'Edit expense' : 'Expense details'}</DialogTitle>
+            <DialogTitle>
+              {isEditingTx ? 'Edit expense' : editingInitial?.title || 'Expense details'}
+            </DialogTitle>
           </DialogHeader>
           {editingInitial && !isEditingTx && (
             <TransactionDetail

@@ -8,6 +8,7 @@ import { createDismissWelcome } from './commands/dismissWelcome';
 import { createKeepDemoData } from './commands/keepDemoData';
 import { createSetMainCurrency } from './commands/setMainCurrency';
 import { createSetBaseAssetAccount } from './commands/setBaseAssetAccount';
+import { createRecordAccountChipSelection } from './commands/recordAccountChipSelection';
 
 export function createSettingsCommands(repo: Repository) {
   return {
@@ -17,6 +18,7 @@ export function createSettingsCommands(repo: Repository) {
     dismissWelcome: createDismissWelcome(repo),
     keepDemoData: createKeepDemoData(repo),
     setMainCurrency: createSetMainCurrency(repo),
-    setBaseAssetAccount: createSetBaseAssetAccount(repo)
+    setBaseAssetAccount: createSetBaseAssetAccount(repo),
+    recordAccountChipSelection: createRecordAccountChipSelection(repo)
   };
 }

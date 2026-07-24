@@ -18,9 +18,20 @@ export function defaultData(): LedgerData {
       hasSeenWelcome: false,
       isDemoData: false,
       mainCurrency: '€',
-      baseAssetAccountId: null
+      baseAssetAccountId: null,
+      accountChipCounts: {}
     }
   };
+}
+
+function sanitizeAccountChipCounts(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Number(value);
+    if (key && Number.isFinite(n) && n > 0) out[key] = n;
+  }
+  return out;
 }
 
 function slugify(s: unknown): string {
@@ -169,7 +180,8 @@ export function normalize(parsed: unknown): LedgerData {
     baseAssetAccountId:
       typeof settingsIn.baseAssetAccountId === 'string' && settingsIn.baseAssetAccountId
         ? mapAccountRef(settingsIn.baseAssetAccountId)
-        : base.settings.baseAssetAccountId
+        : base.settings.baseAssetAccountId,
+    accountChipCounts: sanitizeAccountChipCounts(settingsIn.accountChipCounts)
   };
 
   return { accounts, transactions, groups, groupTransactions, settings };
