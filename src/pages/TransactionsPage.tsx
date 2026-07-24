@@ -2,7 +2,7 @@
 // filters, date-grouped list, and add/edit dialogs.
 import { useMemo, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
-import { accountName, dateBucket, formatAmount, formatDayLabel, groupName } from '@/lib/utils/format';
+import { accountName, dayGroupLabel, formatAmount, groupName } from '@/lib/utils/format';
 import { AccountPicker } from '@/components/AccountPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TransactionDetail } from '@/components/TransactionDetail';
@@ -14,8 +14,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Filter, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import type { Transaction } from '@/types/ledger';
 
-type Row = { type: 'divider'; label: string; key: string } | { type: 'day'; label: string; key: string } | { type: 'tx'; tx: any; key: number };
+// One group per calendar day — rendered as its own bordered card with the
+// day's label ("Today" / "Yesterday" / a formatted date) above it.
+interface TxGroup {
+  date: string;
+  label: string;
+  transactions: Transaction[];
+}
 
 export default function TransactionsPage() {
   const data = useLedgerStore(s => s.data)!;
@@ -75,22 +82,16 @@ export default function TransactionsPage() {
     });
   }, [sorted, searchQuery, filterFrom, filterTo, filterDateFrom, filterDateTo, filterGroupId, data.accounts, linkByTxId]);
 
-  const rows = useMemo(() => {
+  const groups = useMemo(() => {
     const today = new Date();
-    const out: Row[] = [];
-    let lastBucket: string | null = null;
-    let lastDay: string | null = null;
+    const out: TxGroup[] = [];
+    let current: TxGroup | null = null;
     filtered.forEach(t => {
-      const bucket = dateBucket(t.date, today);
-      if (bucket !== lastBucket) {
-        out.push({ type: 'divider', label: bucket, key: `divider-${bucket}-${t.id}` });
-        lastBucket = bucket;
-        lastDay = null;
+      if (!current || current.date !== t.date) {
+        current = { date: t.date, label: dayGroupLabel(t.date, today), transactions: [] };
+        out.push(current);
       }
-      const showDay = bucket !== 'Today' && bucket !== 'Yesterday' && t.date !== lastDay;
-      if (showDay) out.push({ type: 'day', label: formatDayLabel(t.date), key: `day-${t.date}-${t.id}` });
-      lastDay = t.date;
-      out.push({ type: 'tx', tx: t, key: t.id });
+      current.transactions.push(t);
     });
     return out;
   }, [filtered]);
@@ -149,29 +150,37 @@ export default function TransactionsPage() {
         {data.transactions.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No expenses yet. Tap "Add expense" to create your first one.</p>}
         {data.transactions.length > 0 && filtered.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No expenses match your search or filters.</p>}
 
-        <div className="flex flex-col">
-          {rows.map(row => {
-            if (row.type === 'divider') return <div key={row.key} className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground first:mt-0">{row.label}</div>;
-            if (row.type === 'day') return <div key={row.key} className="mb-1 mt-2 text-xs text-muted-foreground">{row.label}</div>;
-            const t = row.tx;
-            const link = linkByTxId.get(t.id);
-            return (
-              <button
-                key={row.key}
-                className="flex items-center justify-between gap-3 border-b py-2.5 text-left last:border-b-0 hover:bg-accent/50"
-                onClick={() => { setEditingId(t.id); setIsEditingTx(false); }}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{t.title}</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {accountName(data.accounts, t.from)} → {accountName(data.accounts, t.to)}
-                    {link && <> · <Badge variant="secondary" className="ml-1 align-middle">{groupName(data.groups, link.groupId)}</Badge></>}
-                  </div>
-                </div>
-                <div className="shrink-0 font-medium tabular-nums">{formatAmount(t.amount)}</div>
-              </button>
-            );
-          })}
+        <div className="flex flex-col gap-4">
+          {groups.map(group => (
+            <div key={group.date}>
+              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</div>
+              {/* `overflow-hidden` clips each row's own corners to this
+                  container's `rounded-lg`; rows use `border-b last:border-b-0`
+                  for the thin separators between them, same trick as the
+                  card's outer border replacing the old flat `border-b` list. */}
+              <div className="overflow-hidden rounded-lg border">
+                {group.transactions.map(t => {
+                  const link = linkByTxId.get(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      className="flex w-full items-center justify-between gap-3 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50"
+                      onClick={() => { setEditingId(t.id); setIsEditingTx(false); }}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{t.title}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {accountName(data.accounts, t.from)} → {accountName(data.accounts, t.to)}
+                          {link && <> · <Badge variant="secondary" className="ml-1 align-middle">{groupName(data.groups, link.groupId)}</Badge></>}
+                        </div>
+                      </div>
+                      <div className="shrink-0 font-medium tabular-nums">{formatAmount(t.amount)}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 

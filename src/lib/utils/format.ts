@@ -34,12 +34,6 @@ export function formatDate(str: string): string {
   return d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export function formatDayLabel(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
 export function accountName(accounts: Account[], id: string | null | undefined): string {
   const a = accounts.find(a => a.id === id);
   return a ? a.title : (id || '—');
@@ -50,13 +44,11 @@ export function groupName(groups: Group[], id: number | null | undefined): strin
   return g ? g.name : '';
 }
 
-// Which date-grouping divider (Today / Yesterday / This week / a month
-// name) a transaction row falls under in TransactionsPage's list — a
-// display-grouping concern, not a computed business fact, so it stays a
-// view helper rather than a Domain Query.
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-export function dateBucket(dateStr: string, today?: Date): string {
+// Which day-group label a transaction date falls under in
+// TransactionsPage's list — TransactionsPage groups strictly by calendar
+// day, so this is always either "Today"/"Yesterday" or the plain
+// formatted date, never a multi-day bucket.
+export function dayGroupLabel(dateStr: string, today?: Date): string {
   if (!dateStr) return '';
   const now = today || new Date();
   const d = new Date(dateStr + 'T00:00:00');
@@ -66,13 +58,5 @@ export function dateBucket(dateStr: string, today?: Date): string {
   if (diffDays === 0) return 'Today';
   if (diffDays === 1) return 'Yesterday';
 
-  const dow = t.getDay();
-  const daysSinceMonday = (dow + 6) % 7;
-  const startOfWeek = new Date(t);
-  startOfWeek.setDate(t.getDate() - daysSinceMonday);
-
-  if (d >= startOfWeek) return 'This week';
-
-  const label = MONTH_NAMES[d.getMonth()];
-  return d.getFullYear() === t.getFullYear() ? label : `${label} ${d.getFullYear()}`;
+  return formatDate(dateStr);
 }
