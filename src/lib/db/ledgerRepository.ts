@@ -17,12 +17,22 @@ import type { LedgerData } from '@/types/ledger';
 import type { SqlExecutor } from './types';
 import { CREATE_TABLE_STATEMENTS, TABLES_IN_DELETE_ORDER } from './schema';
 import {
-  accountsToRows, rowsToAccounts,
-  transactionsToRows, rowsToTransactions,
-  groupsToRows, rowsToGroups,
-  groupTransactionsToRows, rowsToGroupTransactions,
-  settingsToRows, rowsToSettings,
-  type AccountRow, type TransactionRow, type GroupRow, type GroupTransactionRow, type SplitRow, type SettingRow
+  accountsToRows,
+  rowsToAccounts,
+  transactionsToRows,
+  rowsToTransactions,
+  groupsToRows,
+  rowsToGroups,
+  groupTransactionsToRows,
+  rowsToGroupTransactions,
+  settingsToRows,
+  rowsToSettings,
+  type AccountRow,
+  type TransactionRow,
+  type GroupRow,
+  type GroupTransactionRow,
+  type SplitRow,
+  type SettingRow
 } from './mapping';
 
 export async function createSchema(exec: SqlExecutor): Promise<void> {
@@ -41,14 +51,17 @@ export async function createSchema(exec: SqlExecutor): Promise<void> {
 }
 
 export async function readLedgerData(exec: SqlExecutor): Promise<LedgerData> {
-  const [accountRows, transactionRows, groupRows, gtRows, splitRows, settingRows] = await Promise.all([
-    exec.all<AccountRow>('SELECT id, title FROM accounts'),
-    exec.all<TransactionRow>('SELECT id, date, title, amount, from_account, to_account, photo FROM transactions'),
-    exec.all<GroupRow>('SELECT id, name, members, budget FROM groups'),
-    exec.all<GroupTransactionRow>('SELECT id, group_id, transaction_id FROM group_transactions'),
-    exec.all<SplitRow>('SELECT group_transaction_id, member, amount FROM splits'),
-    exec.all<SettingRow>('SELECT key, value FROM settings')
-  ]);
+  const [accountRows, transactionRows, groupRows, gtRows, splitRows, settingRows] =
+    await Promise.all([
+      exec.all<AccountRow>('SELECT id, title FROM accounts'),
+      exec.all<TransactionRow>(
+        'SELECT id, date, title, amount, from_account, to_account, photo FROM transactions'
+      ),
+      exec.all<GroupRow>('SELECT id, name, members, budget FROM groups'),
+      exec.all<GroupTransactionRow>('SELECT id, group_id, transaction_id FROM group_transactions'),
+      exec.all<SplitRow>('SELECT group_transaction_id, member, amount FROM splits'),
+      exec.all<SettingRow>('SELECT key, value FROM settings')
+    ]);
 
   return {
     accounts: rowsToAccounts(accountRows),
@@ -80,13 +93,25 @@ export async function writeLedgerData(exec: SqlExecutor, data: LedgerData): Prom
       );
     }
     for (const g of groupRows) {
-      await exec.run('INSERT INTO groups (id, name, members, budget) VALUES (?, ?, ?, ?)', [g.id, g.name, g.members, g.budget]);
+      await exec.run('INSERT INTO groups (id, name, members, budget) VALUES (?, ?, ?, ?)', [
+        g.id,
+        g.name,
+        g.members,
+        g.budget
+      ]);
     }
     for (const gt of gtRows) {
-      await exec.run('INSERT INTO group_transactions (id, group_id, transaction_id) VALUES (?, ?, ?)', [gt.id, gt.group_id, gt.transaction_id]);
+      await exec.run(
+        'INSERT INTO group_transactions (id, group_id, transaction_id) VALUES (?, ?, ?)',
+        [gt.id, gt.group_id, gt.transaction_id]
+      );
     }
     for (const s of splitRows) {
-      await exec.run('INSERT INTO splits (group_transaction_id, member, amount) VALUES (?, ?, ?)', [s.group_transaction_id, s.member, s.amount]);
+      await exec.run('INSERT INTO splits (group_transaction_id, member, amount) VALUES (?, ?, ?)', [
+        s.group_transaction_id,
+        s.member,
+        s.amount
+      ]);
     }
     for (const s of settingRows) {
       await exec.run('INSERT INTO settings (key, value) VALUES (?, ?)', [s.key, s.value]);

@@ -1,39 +1,26 @@
 // Port of js/components/HistoryView.js — the "Transactions" tab: search,
 // filters, date-grouped list, and add/edit dialogs.
-import { useMemo, useState } from "react";
-import { useLedgerStore } from "@/store/useLedgerStore";
-import {
-  accountName,
-  dayGroupLabel,
-  formatAmount,
-  groupName,
-} from "@/lib/utils/format";
-import { AccountPicker } from "@/components/AccountPicker";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { TransactionDetail } from "@/components/TransactionDetail";
-import {
-  TransactionForm,
-  type TransactionFormInitial,
-} from "@/components/TransactionForm";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useMemo, useState } from 'react';
+import { useLedgerStore } from '@/store/useLedgerStore';
+import { accountName, dayGroupLabel, formatAmount, groupName } from '@/lib/utils/format';
+import { AccountPicker } from '@/components/AccountPicker';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { TransactionDetail } from '@/components/TransactionDetail';
+import { TransactionForm, type TransactionFormInitial } from '@/components/TransactionForm';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Filter, Plus } from "lucide-react";
-import { toast } from "sonner";
-import type { Transaction } from "@/types/ledger";
+  SelectValue
+} from '@/components/ui/select';
+import { Filter, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import type { Transaction } from '@/types/ledger';
 
 // One group per calendar day — rendered as its own bordered card with the
 // day's label ("Today" / "Yesterday" / a formatted date) above it.
@@ -44,10 +31,10 @@ interface TxGroup {
 }
 
 export default function TransactionsPage() {
-  const data = useLedgerStore((s) => s.data)!;
-  const addTransaction = useLedgerStore((s) => s.addTransaction);
-  const updateTransaction = useLedgerStore((s) => s.updateTransaction);
-  const deleteTransaction = useLedgerStore((s) => s.deleteTransaction);
+  const data = useLedgerStore(s => s.data)!;
+  const addTransaction = useLedgerStore(s => s.addTransaction);
+  const updateTransaction = useLedgerStore(s => s.updateTransaction);
+  const deleteTransaction = useLedgerStore(s => s.deleteTransaction);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   // Tapping a row opens the dialog in read-only detail mode (TransactionDetail);
@@ -62,39 +49,37 @@ export default function TransactionsPage() {
     title: string;
   } | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const [filterFrom, setFilterFrom] = useState("");
-  const [filterTo, setFilterTo] = useState("");
-  const [filterDateFrom, setFilterDateFrom] = useState("");
-  const [filterDateTo, setFilterDateTo] = useState("");
-  const [filterGroupId, setFilterGroupId] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
+  const [filterDateFrom, setFilterDateFrom] = useState('');
+  const [filterDateTo, setFilterDateTo] = useState('');
+  const [filterGroupId, setFilterGroupId] = useState('');
 
   const linkByTxId = useMemo(() => {
     const map = new Map<number, (typeof data.groupTransactions)[number]>();
-    data.groupTransactions.forEach((gt) => map.set(gt.transactionId, gt));
+    data.groupTransactions.forEach(gt => map.set(gt.transactionId, gt));
     return map;
   }, [data.groupTransactions]);
 
   const sorted = useMemo(() => {
-    const dir = sortOrder === "asc" ? 1 : -1;
+    const dir = sortOrder === 'asc' ? 1 : -1;
     return [...data.transactions].sort(
-      (a, b) =>
-        dir * (a.date || "").localeCompare(b.date || "") || dir * (a.id - b.id),
+      (a, b) => dir * (a.date || '').localeCompare(b.date || '') || dir * (a.id - b.id)
     );
   }, [data.transactions, sortOrder]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return sorted.filter((t) => {
+    return sorted.filter(t => {
       if (filterFrom && t.from !== filterFrom) return false;
       if (filterTo && t.to !== filterTo) return false;
       if (filterDateFrom && t.date < filterDateFrom) return false;
       if (filterDateTo && t.date > filterDateTo) return false;
       if (
         filterGroupId &&
-        (!linkByTxId.get(t.id) ||
-          linkByTxId.get(t.id)!.groupId !== Number(filterGroupId))
+        (!linkByTxId.get(t.id) || linkByTxId.get(t.id)!.groupId !== Number(filterGroupId))
       )
         return false;
       if (q) {
@@ -119,19 +104,19 @@ export default function TransactionsPage() {
     filterDateTo,
     filterGroupId,
     data.accounts,
-    linkByTxId,
+    linkByTxId
   ]);
 
   const groups = useMemo(() => {
     const today = new Date();
     const out: TxGroup[] = [];
     let current: TxGroup | null = null;
-    filtered.forEach((t) => {
+    filtered.forEach(t => {
       if (!current || current.date !== t.date) {
         current = {
           date: t.date,
           label: dayGroupLabel(t.date, today),
-          transactions: [],
+          transactions: []
         };
         out.push(current);
       }
@@ -145,27 +130,24 @@ export default function TransactionsPage() {
     filterTo,
     filterDateFrom,
     filterDateTo,
-    filterGroupId,
+    filterGroupId
   ].filter(Boolean).length;
 
   function clearFilters() {
-    setFilterFrom("");
-    setFilterTo("");
-    setFilterDateFrom("");
-    setFilterDateTo("");
-    setFilterGroupId("");
+    setFilterFrom('');
+    setFilterTo('');
+    setFilterDateFrom('');
+    setFilterDateTo('');
+    setFilterGroupId('');
   }
 
-  const editing =
-    editingId != null
-      ? data.transactions.find((t) => t.id === editingId)
-      : null;
+  const editing = editingId != null ? data.transactions.find(t => t.id === editingId) : null;
   const editingLink = editing ? linkByTxId.get(editing.id) : null;
   const editingInitial: TransactionFormInitial | null = editing
     ? {
         ...editing,
         groupId: editingLink ? editingLink.groupId : null,
-        splits: editingLink ? editingLink.splits : null,
+        splits: editingLink ? editingLink.splits : null
       }
     : null;
 
@@ -184,10 +166,10 @@ export default function TransactionsPage() {
           <Input
             placeholder="Search title, from, or to…"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={e => setSearchQuery(e.target.value)}
           />
           <Button
-            variant={activeFilterCount > 0 ? "default" : "outline"}
+            variant={activeFilterCount > 0 ? 'default' : 'outline'}
             size="icon"
             className="relative shrink-0"
             onClick={() => setShowFilter(true)}
@@ -201,11 +183,7 @@ export default function TransactionsPage() {
           </Button>
         </div>
         <div className="flex items-center justify-center">
-          <Button
-            size="sm"
-            className="hidden md:inline-flex"
-            onClick={() => setShowAdd(true)}
-          >
+          <Button size="sm" className="hidden md:inline-flex" onClick={() => setShowAdd(true)}>
             <Plus className="mr-1 h-4 w-4" />
             Add expense
           </Button>
@@ -225,7 +203,7 @@ export default function TransactionsPage() {
         )}
 
         <div className="flex flex-col gap-4">
-          {groups.map((group) => (
+          {groups.map(group => (
             <div key={group.date}>
               <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {group.label}
@@ -235,7 +213,7 @@ export default function TransactionsPage() {
                   for the thin separators between them, same trick as the
                   card's outer border replacing the old flat `border-b` list. */}
               <div className="overflow-hidden rounded-lg border">
-                {group.transactions.map((t) => {
+                {group.transactions.map(t => {
                   const link = linkByTxId.get(t.id);
                   return (
                     <button
@@ -249,16 +227,12 @@ export default function TransactionsPage() {
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{t.title}</div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {accountName(data.accounts, t.from)} →{" "}
-                          {accountName(data.accounts, t.to)}
+                          {accountName(data.accounts, t.from)} → {accountName(data.accounts, t.to)}
                           {link && (
                             <>
-                              {" "}
-                              ·{" "}
-                              <Badge
-                                variant="secondary"
-                                className="ml-1 align-middle"
-                              >
+                              {' '}
+                              ·{' '}
+                              <Badge variant="secondary" className="ml-1 align-middle">
                                 {groupName(data.groups, link.groupId)}
                               </Badge>
                             </>
@@ -297,18 +271,16 @@ export default function TransactionsPage() {
           so this only ever matters once, at the initial open. */}
       <Dialog
         open={!!editing}
-        onOpenChange={(open) => {
+        onOpenChange={open => {
           if (!open) {
             setEditingId(null);
             setIsEditingTx(false);
           }
         }}
       >
-        <DialogContent onOpenAutoFocus={(e) => e.preventDefault()}>
+        <DialogContent onOpenAutoFocus={e => e.preventDefault()}>
           <DialogHeader>
-            <DialogTitle>
-              {isEditingTx ? "Edit expense" : "Expense details"}
-            </DialogTitle>
+            <DialogTitle>{isEditingTx ? 'Edit expense' : 'Expense details'}</DialogTitle>
           </DialogHeader>
           {editingInitial && !isEditingTx && (
             <TransactionDetail
@@ -328,10 +300,10 @@ export default function TransactionsPage() {
               groups={data.groups}
               transactions={data.transactions}
               initial={editingInitial}
-              onSave={(patch) => {
+              onSave={patch => {
                 updateTransaction({ id: editingInitial.id, payload: patch });
                 setIsEditingTx(false);
-                toast("Expense updated.");
+                toast('Expense updated.');
               }}
               onCancel={() => setIsEditingTx(false)}
               onDelete={() => {
@@ -342,7 +314,7 @@ export default function TransactionsPage() {
                 // underneath; confirming closes both together below.
                 setPendingDelete({
                   id: editingInitial.id,
-                  title: editingInitial.title,
+                  title: editingInitial.title
                 });
               }}
             />
@@ -352,10 +324,8 @@ export default function TransactionsPage() {
 
       <ConfirmDialog
         open={!!pendingDelete}
-        onOpenChange={(open) => !open && setPendingDelete(null)}
-        title={
-          pendingDelete ? `Delete "${pendingDelete.title}"?` : "Delete expense?"
-        }
+        onOpenChange={open => !open && setPendingDelete(null)}
+        title={pendingDelete ? `Delete "${pendingDelete.title}"?` : 'Delete expense?'}
         description="This cannot be undone."
         confirmLabel="Delete"
         onConfirm={() => {
@@ -363,7 +333,7 @@ export default function TransactionsPage() {
           deleteTransaction(pendingDelete.id);
           setEditingId(null);
           setIsEditingTx(false);
-          toast("Expense deleted.");
+          toast('Expense deleted.');
         }}
       />
 
@@ -377,10 +347,10 @@ export default function TransactionsPage() {
             groups={data.groups}
             settings={data.settings}
             transactions={data.transactions}
-            onSave={(tx) => {
+            onSave={tx => {
               addTransaction(tx);
               setShowAdd(false);
-              toast("Expense added.");
+              toast('Expense added.');
             }}
             onCancel={() => setShowAdd(false)}
           />
@@ -398,17 +368,17 @@ export default function TransactionsPage() {
               <div className="flex gap-2">
                 <Button
                   type="button"
-                  variant={sortOrder === "desc" ? "default" : "outline"}
+                  variant={sortOrder === 'desc' ? 'default' : 'outline'}
                   size="sm"
-                  onClick={() => setSortOrder("desc")}
+                  onClick={() => setSortOrder('desc')}
                 >
                   Newest first
                 </Button>
                 <Button
                   type="button"
-                  variant={sortOrder === "asc" ? "default" : "outline"}
+                  variant={sortOrder === 'asc' ? 'default' : 'outline'}
                   size="sm"
-                  onClick={() => setSortOrder("asc")}
+                  onClick={() => setSortOrder('asc')}
                 >
                   Oldest first
                 </Button>
@@ -444,7 +414,7 @@ export default function TransactionsPage() {
                 <Input
                   type="date"
                   value={filterDateFrom}
-                  onChange={(e) => setFilterDateFrom(e.target.value)}
+                  onChange={e => setFilterDateFrom(e.target.value)}
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -452,7 +422,7 @@ export default function TransactionsPage() {
                 <Input
                   type="date"
                   value={filterDateTo}
-                  onChange={(e) => setFilterDateTo(e.target.value)}
+                  onChange={e => setFilterDateTo(e.target.value)}
                 />
               </div>
             </div>
@@ -460,15 +430,15 @@ export default function TransactionsPage() {
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Budget</span>
               <Select
-                value={filterGroupId || "__any"}
-                onValueChange={(v) => setFilterGroupId(v === "__any" ? "" : v)}
+                value={filterGroupId || '__any'}
+                onValueChange={v => setFilterGroupId(v === '__any' ? '' : v)}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Any budget" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__any">Any budget</SelectItem>
-                  {data.groups.map((g) => (
+                  {data.groups.map(g => (
                     <SelectItem key={g.id} value={String(g.id)}>
                       {g.name}
                     </SelectItem>

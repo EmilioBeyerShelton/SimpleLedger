@@ -7,6 +7,9 @@ export function createClearData(repo: Repository) {
   return function clearData(): void {
     const data = repo.getData();
     const next = defaultData();
-    repo.setData({ ...next, settings: { ...next.settings, hasSeenWelcome: data.settings.hasSeenWelcome ?? false } });
+    repo.setData({
+      ...next,
+      settings: { ...next.settings, hasSeenWelcome: data.settings.hasSeenWelcome ?? false }
+    });
   };
 }

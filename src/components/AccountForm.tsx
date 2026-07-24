@@ -23,7 +23,15 @@ interface AccountFormProps {
   onDelete?: () => void;
 }
 
-export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave, onCancel, onDelete }: AccountFormProps) {
+export function AccountForm({
+  accounts,
+  initial,
+  initialTitle,
+  isDefault,
+  onSave,
+  onCancel,
+  onDelete
+}: AccountFormProps) {
   const isEdit = !!initial;
   const [title, setTitle] = useState(initial ? initial.title : (initialTitle ?? ''));
   const [idText, setIdText] = useState(initial ? initial.id : '');
@@ -36,7 +44,10 @@ export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave
   // always matches only the segment currently being typed. A pure
   // function call, not a store read: `accounts` is already a prop this
   // component was handed, same as normalizeAccountId below.
-  const pathSuggestions = useMemo(() => suggestAccountPaths({ accounts, input: idText }), [accounts, idText]);
+  const pathSuggestions = useMemo(
+    () => suggestAccountPaths({ accounts, input: idText }),
+    [accounts, idText]
+  );
 
   function selectPathSuggestion(path: string) {
     setIdText(path);
@@ -55,11 +66,20 @@ export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave
 
     const trimmedTitle = title.trim();
     const id = normalizeAccountId(idText);
-    if (!trimmedTitle) { setError('Title is required.'); return; }
-    if (!id) { setError('Give the account a path, e.g. expenses.groceries.edeka'); return; }
+    if (!trimmedTitle) {
+      setError('Title is required.');
+      return;
+    }
+    if (!id) {
+      setError('Give the account a path, e.g. expenses.groceries.edeka');
+      return;
+    }
 
     const clash = accounts.find(a => a.id === id && (!isEdit || a.id !== initial!.id));
-    if (clash) { setError(`An account with the path "${id}" already exists.`); return; }
+    if (clash) {
+      setError(`An account with the path "${id}" already exists.`);
+      return;
+    }
 
     onSave({ title: trimmedTitle, id, oldId: isEdit ? initial!.id : null, makeDefault });
   }
@@ -68,7 +88,12 @@ export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave
     <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="a-title">Title</Label>
-        <Input id="a-title" placeholder="e.g. EDEKA" value={title} onChange={e => setTitle(e.target.value)} />
+        <Input
+          id="a-title"
+          placeholder="e.g. EDEKA"
+          value={title}
+          onChange={e => setTitle(e.target.value)}
+        />
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -80,7 +105,10 @@ export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave
             value={idText}
             autoComplete="off"
             onFocus={() => setPathOpen(true)}
-            onChange={e => { setIdText(e.target.value); setPathOpen(true); }}
+            onChange={e => {
+              setIdText(e.target.value);
+              setPathOpen(true);
+            }}
             onBlur={handlePathBlur}
           />
           {pathOpen && pathSuggestions.length > 0 && (
@@ -89,7 +117,10 @@ export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave
                 <div
                   key={p}
                   className="cursor-pointer px-3 py-2 text-sm hover:bg-accent"
-                  onMouseDown={e => { e.preventDefault(); selectPathSuggestion(p); }}
+                  onMouseDown={e => {
+                    e.preventDefault();
+                    selectPathSuggestion(p);
+                  }}
                 >
                   {p}
                 </div>
@@ -104,12 +135,24 @@ export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave
         Default account (used as "From" on new expenses)
       </label>
 
-      {error && <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {error}
+        </div>
+      )}
 
       <div className="flex items-center justify-between gap-2 pt-1">
-        {isEdit && onDelete ? <Button type="button" variant="destructive" onClick={onDelete}>Delete</Button> : <span />}
+        {isEdit && onDelete ? (
+          <Button type="button" variant="destructive" onClick={onDelete}>
+            Delete
+          </Button>
+        ) : (
+          <span />
+        )}
         <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
           <Button type="submit">{isEdit ? 'Save changes' : 'Add account'}</Button>
         </div>
       </div>

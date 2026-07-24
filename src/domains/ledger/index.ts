@@ -31,6 +31,10 @@ export type { GetAccountBalanceParams } from './queries/accountBalance';
 export { normalizeAccountId, suggestAccountPaths } from './queries/accountPath';
 export type { SuggestAccountPathsParams } from './queries/accountPath';
 export { suggestToAccount, rankToAccounts } from './queries/classifyAccount';
-export type { AccountSuggestion, SuggestToAccountParams, RankToAccountsParams } from './queries/classifyAccount';
+export type {
+  AccountSuggestion,
+  SuggestToAccountParams,
+  RankToAccountsParams
+} from './queries/classifyAccount';
 
 export type { Account, Transaction, TransactionFormPayload, AccountFormPayload } from './models';

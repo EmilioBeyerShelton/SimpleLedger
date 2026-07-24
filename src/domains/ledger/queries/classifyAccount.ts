@@ -19,8 +19,24 @@ import type { Transaction } from '@/types/ledger';
 // account and would otherwise dilute the signal from the words that
 // actually distinguish one merchant/category from another.
 const STOPWORDS = new Set([
-  'the', 'a', 'an', 'and', 'or', 'of', 'to', 'for', 'at', 'in', 'on',
-  'with', 'from', 'by', 'is', 'it', 'this', 'that'
+  'the',
+  'a',
+  'an',
+  'and',
+  'or',
+  'of',
+  'to',
+  'for',
+  'at',
+  'in',
+  'on',
+  'with',
+  'from',
+  'by',
+  'is',
+  'it',
+  'this',
+  'that'
 ]);
 
 function tokenize(title: string): string[] {
@@ -35,7 +51,10 @@ function tokenize(title: string): string[] {
 // for "is this literally the same title as before", even though they don't
 // for the bag-of-words scoring.
 function normalizeTitle(title: string): string {
-  return String(title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return String(title || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
 }
 
 // Lidstone (additive) smoothing constant for the bag-of-words model. Add-1
@@ -94,17 +113,30 @@ function buildTitleAccountModel(transactions: Transaction[]): TitleAccountModel 
     for (const word of tokens) {
       vocab.add(word);
       let byAccount = wordCounts.get(word);
-      if (!byAccount) { byAccount = new Map(); wordCounts.set(word, byAccount); }
+      if (!byAccount) {
+        byAccount = new Map();
+        wordCounts.set(word, byAccount);
+      }
       byAccount.set(t.to, (byAccount.get(t.to) ?? 0) + 1);
     }
 
     const normTitle = normalizeTitle(t.title);
     let titleByAccount = titleAccountCounts.get(normTitle);
-    if (!titleByAccount) { titleByAccount = new Map(); titleAccountCounts.set(normTitle, titleByAccount); }
+    if (!titleByAccount) {
+      titleByAccount = new Map();
+      titleAccountCounts.set(normTitle, titleByAccount);
+    }
     titleByAccount.set(t.to, (titleByAccount.get(t.to) ?? 0) + 1);
   }
 
-  return { wordCounts, accountWordTotals, accountDocCounts, titleAccountCounts, vocabSize: vocab.size, totalDocs };
+  return {
+    wordCounts,
+    accountWordTotals,
+    accountDocCounts,
+    titleAccountCounts,
+    vocabSize: vocab.size,
+    totalDocs
+  };
 }
 
 export interface AccountSuggestion {
@@ -136,7 +168,10 @@ function exactTitleMatch(model: TitleAccountModel, title: string): AccountSugges
   let total = 0;
   for (const [accountId, count] of byAccount) {
     total += count;
-    if (count > bestCount) { bestCount = count; bestAccount = accountId; }
+    if (count > bestCount) {
+      bestCount = count;
+      bestAccount = accountId;
+    }
   }
 
   return { accountId: bestAccount, confidence: (bestCount + 0.5) / (total + 1) };
@@ -202,7 +237,11 @@ export interface SuggestToAccountParams {
 // "just the top of the list" so a title that's genuinely ambiguous between
 // two accounts (confidences close together) doesn't silently auto-fill the
 // wrong one.
-export function suggestToAccount({ transactions, title, minConfidence = 0.5 }: SuggestToAccountParams): AccountSuggestion | null {
+export function suggestToAccount({
+  transactions,
+  title,
+  minConfidence = 0.5
+}: SuggestToAccountParams): AccountSuggestion | null {
   const [best] = rankToAccounts({ transactions, title });
   if (!best || best.confidence < minConfidence) return null;
   return best;

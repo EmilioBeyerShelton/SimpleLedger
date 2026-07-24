@@ -11,8 +11,14 @@ export interface PieSlice {
 
 function buildSlices(items: PieSlice[]) {
   const total = items.reduce((s, i) => s + i.value, 0) || 1;
-  const cx = 100, cy = 100, r1 = 90, r0 = r1 * INNER_RATIO;
-  const point = (r: number, a: number): [number, number] => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const cx = 100,
+    cy = 100,
+    r1 = 90,
+    r0 = r1 * INNER_RATIO;
+  const point = (r: number, a: number): [number, number] => [
+    cx + r * Math.cos(a),
+    cy + r * Math.sin(a)
+  ];
   let angle = -Math.PI / 2;
   return items.map(item => {
     const fraction = item.value / total;
@@ -36,7 +42,8 @@ function buildSlices(items: PieSlice[]) {
 export function PieChart({ slices }: { slices: PieSlice[] }) {
   const built = buildSlices(slices);
   const total = slices.reduce((s, i) => s + i.value, 0);
-  const r1 = 90, r0 = r1 * INNER_RATIO;
+  const r1 = 90,
+    r0 = r1 * INNER_RATIO;
 
   return (
     <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
@@ -51,15 +58,26 @@ export function PieChart({ slices }: { slices: PieSlice[] }) {
         ) : (
           built.map((s, i) => <path key={i} d={s.path} fill={s.color} />)
         )}
-        <text x="100" y="94" textAnchor="middle" className="fill-muted-foreground text-[11px]">Total</text>
-        <text x="100" y="112" textAnchor="middle" className="fill-foreground text-[16px] font-semibold">{formatAmount(total)}</text>
+        <text x="100" y="94" textAnchor="middle" className="fill-muted-foreground text-[11px]">
+          Total
+        </text>
+        <text
+          x="100"
+          y="112"
+          textAnchor="middle"
+          className="fill-foreground text-[16px] font-semibold"
+        >
+          {formatAmount(total)}
+        </text>
       </svg>
       <div className="flex w-full flex-col gap-1.5">
         {built.map((s, i) => (
           <div key={i} className="flex items-center gap-2 text-sm">
             <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: s.color }} />
             <span className="flex-1 truncate">{s.label}</span>
-            <span className="text-muted-foreground">{formatAmount(s.value)} · {s.percent.toFixed(1)}%</span>
+            <span className="text-muted-foreground">
+              {formatAmount(s.value)} · {s.percent.toFixed(1)}%
+            </span>
           </div>
         ))}
       </div>

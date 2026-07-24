@@ -10,4 +10,9 @@
 // without violating rule #2. If a Domain ever needs a shape that diverges
 // from the persisted one, it belongs here as a genuinely new type — don't
 // bend LedgerData/Account/Transaction to fit it.
-export type { Account, Transaction, TransactionFormPayload, AccountFormPayload } from '@/types/ledger';
+export type {
+  Account,
+  Transaction,
+  TransactionFormPayload,
+  AccountFormPayload
+} from '@/types/ledger';

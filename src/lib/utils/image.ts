@@ -22,7 +22,10 @@ interface DecodedImage {
  * input, or camera-plugin bytes wrapped in a Blob). */
 export async function compressImage(
   source: Blob,
-  { maxDimension = MAX_DIMENSION, quality = JPEG_QUALITY }: { maxDimension?: number; quality?: number } = {}
+  {
+    maxDimension = MAX_DIMENSION,
+    quality = JPEG_QUALITY
+  }: { maxDimension?: number; quality?: number } = {}
 ): Promise<string> {
   const decoded = await decodeImage(source);
   try {
@@ -53,7 +56,12 @@ export async function compressImage(
 async function decodeImage(source: Blob): Promise<DecodedImage> {
   if (typeof createImageBitmap === 'function') {
     const bitmap = await createImageBitmap(source);
-    return { source: bitmap, width: bitmap.width, height: bitmap.height, cleanup: () => bitmap.close() };
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      cleanup: () => bitmap.close()
+    };
   }
   // Fallback for environments without createImageBitmap (older WKWebView):
   // decode via a plain <img>, which drawImage() also accepts directly.
@@ -64,5 +72,10 @@ async function decodeImage(source: Blob): Promise<DecodedImage> {
     el.onerror = () => reject(new Error('Could not decode image'));
     el.src = url;
   });
-  return { source: img, width: img.naturalWidth, height: img.naturalHeight, cleanup: () => URL.revokeObjectURL(url) };
+  return {
+    source: img,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+    cleanup: () => URL.revokeObjectURL(url)
+  };
 }

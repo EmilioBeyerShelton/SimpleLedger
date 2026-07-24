@@ -26,7 +26,9 @@ export function DataOnboardingPrompts() {
     <>
       <ConfirmDialog
         open={showWelcome}
-        onOpenChange={open => { if (!open) dismissWelcome(); }}
+        onOpenChange={open => {
+          if (!open) dismissWelcome();
+        }}
         title="New to SimpleLedger?"
         description="Load it up with sample accounts, expenses, and a budget group so you can see how everything works before entering your own data."
         confirmLabel="Load demo data"
@@ -40,7 +42,9 @@ export function DataOnboardingPrompts() {
 
       <ConfirmDialog
         open={showDemoDecision}
-        onOpenChange={open => { if (!open) keepDemoData(); }}
+        onOpenChange={open => {
+          if (!open) keepDemoData();
+        }}
         title="Still using the demo data"
         description="You're currently viewing sample accounts and expenses. Keep exploring with them, or clear them out to start entering your own."
         confirmLabel="Delete demo data"

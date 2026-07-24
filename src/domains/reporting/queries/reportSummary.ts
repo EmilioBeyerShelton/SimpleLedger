@@ -31,20 +31,39 @@ interface GroupedTotal {
   value: number;
 }
 
-function computeGroupedTotals(filtered: Transaction[], mode: 'from' | 'to', effectiveDepth: number): GroupedTotal[] {
+function computeGroupedTotals(
+  filtered: Transaction[],
+  mode: 'from' | 'to',
+  effectiveDepth: number
+): GroupedTotal[] {
   const totals: Record<string, number> = {};
   filtered.forEach(t => {
     const counterpart = mode === 'from' ? t.to : t.from;
     const key = truncatePath(counterpart, effectiveDepth);
     totals[key] = (totals[key] || 0) + t.amount;
   });
-  return Object.entries(totals).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+  return Object.entries(totals)
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value);
 }
 
-export interface SankeyNode { id: string; label: string; column: number }
-export interface SankeyLink { source: string; target: string; value: number }
+export interface SankeyNode {
+  id: string;
+  label: string;
+  column: number;
+}
+export interface SankeyLink {
+  source: string;
+  target: string;
+  value: number;
+}
 
-function buildSankeyData(filtered: Transaction[], accountId: string, mode: 'from' | 'to', accounts: Account[]): { nodes: SankeyNode[]; links: SankeyLink[] } {
+function buildSankeyData(
+  filtered: Transaction[],
+  accountId: string,
+  mode: 'from' | 'to',
+  accounts: Account[]
+): { nodes: SankeyNode[]; links: SankeyLink[] } {
   const linkTotals = new Map<string, number>();
   const nodeIds = new Set<string>([accountId]);
 
@@ -60,12 +79,21 @@ function buildSankeyData(filtered: Transaction[], accountId: string, mode: 'from
     }
   });
 
-  function depthOf(id: string) { return String(id).split('.').length; }
+  function depthOf(id: string) {
+    return String(id).split('.').length;
+  }
   const otherDepths = [...nodeIds].filter(id => id !== accountId).map(depthOf);
   const maxOtherDepth = otherDepths.length ? Math.max(...otherDepths) : 0;
 
   const nodes: SankeyNode[] = [...nodeIds].map(id => {
-    const column = id === accountId ? (mode === 'from' ? 0 : maxOtherDepth) : (mode === 'from' ? depthOf(id) : depthOf(id) - 1);
+    const column =
+      id === accountId
+        ? mode === 'from'
+          ? 0
+          : maxOtherDepth
+        : mode === 'from'
+          ? depthOf(id)
+          : depthOf(id) - 1;
     return { id, label: labelFor(id, accounts), column };
   });
 

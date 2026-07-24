@@ -37,7 +37,9 @@ const DRAG_DISMISS_THRESHOLD_PX = 200;
 // otherwise pulling down would hijack taps on buttons/inputs, or dragging
 // text in a field, instead of letting them work normally.
 function isInteractiveTarget(target: EventTarget | null): boolean {
-  return !!(target as HTMLElement | null)?.closest?.('button, a, input, textarea, select, [role="button"], [contenteditable="true"]');
+  return !!(target as HTMLElement | null)?.closest?.(
+    'button, a, input, textarea, select, [role="button"], [contenteditable="true"]'
+  );
 }
 
 const DialogContent = React.forwardRef<
@@ -99,9 +101,11 @@ const DialogContent = React.forwardRef<
       <DialogOverlay />
       <DialogPrimitive.Content
         ref={setRefs}
-        style={dragging ? { transform: `translate(-50%, ${dragY}px)`, transition: 'none' } : undefined}
+        style={
+          dragging ? { transform: `translate(-50%, ${dragY}px)`, transition: 'none' } : undefined
+        }
         className={cn(
-          'fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 gap-4 rounded-lg border bg-background p-5 shadow-lg transition-transform duration-200 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 max-h-[85vh] overflow-y-auto overscroll-y-contain md:top-1/2 md:-translate-y-1/2 md:transition-none',
+          'fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-50 grid max-h-[85vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 gap-4 overflow-y-auto overscroll-y-contain rounded-lg border bg-background p-5 shadow-lg transition-transform duration-200 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 md:top-1/2 md:-translate-y-1/2 md:transition-none',
           className
         )}
         onPointerDown={handlePointerDown}
@@ -125,19 +129,36 @@ const DialogContent = React.forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-col gap-1.5 text-left pr-6', className)} {...props} />
+  <div className={cn('flex flex-col gap-1.5 pr-6 text-left', className)} {...props} />
 );
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-between', className)} {...props} />
+  <div
+    className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-between', className)}
+    {...props}
+  />
 );
 
 const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn('text-lg font-semibold leading-none', className)} {...props} />
+  <DialogPrimitive.Title
+    ref={ref}
+    className={cn('text-lg font-semibold leading-none', className)}
+    {...props}
+  />
 ));
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 
-export { Dialog, DialogPortal, DialogOverlay, DialogClose, DialogTrigger, DialogContent, DialogHeader, DialogFooter, DialogTitle };
+export {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogClose,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle
+};

@@ -36,7 +36,7 @@ export function formatDate(str: string): string {
 
 export function accountName(accounts: Account[], id: string | null | undefined): string {
   const a = accounts.find(a => a.id === id);
-  return a ? a.title : (id || '—');
+  return a ? a.title : id || '—';
 }
 
 export function groupName(groups: Group[], id: number | null | undefined): string {

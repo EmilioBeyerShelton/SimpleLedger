@@ -14,7 +14,11 @@
 // is set in Info.plist). That snapshot is now read *from* SQLite and
 // written *back into* SQLite on reconnect, instead of to/from Preferences,
 // but it's a JSON file on both ends — not a copy of the .db file itself.
-import { CapacitorSQLite, SQLiteConnection, type SQLiteDBConnection } from '@capacitor-community/sqlite';
+import {
+  CapacitorSQLite,
+  SQLiteConnection,
+  type SQLiteDBConnection
+} from '@capacitor-community/sqlite';
 import { Preferences } from '@capacitor/preferences';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -119,7 +123,10 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
       this.status = { ...this.status, error: null };
     } catch (err: any) {
       console.error('Mirror file write failed', err);
-      this.status = { ...this.status, error: "Couldn't update the Files app copy — your data is still safe on this device." };
+      this.status = {
+        ...this.status,
+        error: "Couldn't update the Files app copy — your data is still safe on this device."
+      };
     }
     return this.status;
   }
@@ -128,14 +135,24 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
     await this.openDb();
 
     let loaded = await readLedgerData(this.exec);
-    if (loaded.accounts.length === 0 && loaded.transactions.length === 0 && loaded.groups.length === 0) {
+    if (
+      loaded.accounts.length === 0 &&
+      loaded.transactions.length === 0 &&
+      loaded.groups.length === 0
+    ) {
       loaded = defaultData();
       await writeLedgerData(this.exec, loaded);
     }
 
     const { value: linkedFlag } = await Preferences.get({ key: LINK_FLAG_KEY });
     if (linkedFlag === 'true') {
-      this.status = { supported: true, linked: true, name: MIRROR_FILE_NAME, needsReconnect: false, error: null };
+      this.status = {
+        supported: true,
+        linked: true,
+        name: MIRROR_FILE_NAME,
+        needsReconnect: false,
+        error: null
+      };
       await this.writeLinkedFile(loaded);
     }
 
@@ -153,7 +170,13 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
   async connectNew(): Promise<LoadResult | null> {
     const data = await readLedgerData(this.exec);
     await Preferences.set({ key: LINK_FLAG_KEY, value: 'true' });
-    this.status = { supported: true, linked: true, name: MIRROR_FILE_NAME, needsReconnect: false, error: null };
+    this.status = {
+      supported: true,
+      linked: true,
+      name: MIRROR_FILE_NAME,
+      needsReconnect: false,
+      error: null
+    };
     await this.writeLinkedFile(data);
     return { data, fileStatus: this.status };
   }
@@ -165,7 +188,8 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
         directory: Directory.Documents,
         encoding: Encoding.UTF8
       });
-      const text = typeof result.data === 'string' ? result.data : await (result.data as Blob).text();
+      const text =
+        typeof result.data === 'string' ? result.data : await (result.data as Blob).text();
       const data = normalize(JSON.parse(text));
       await writeLedgerData(this.exec, data);
       this.status = { ...this.status, needsReconnect: false, error: null };
@@ -191,8 +215,14 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
   async downloadBackup(_data: LedgerData): Promise<void> {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const fileName = `ledger-${stamp}.sqlite3`;
-    const native = await Filesystem.readFile({ path: NATIVE_DB_PATH, directory: NATIVE_DB_DIRECTORY });
-    const base64 = typeof native.data === 'string' ? native.data : uint8ArrayToBase64(new Uint8Array(await (native.data as Blob).arrayBuffer()));
+    const native = await Filesystem.readFile({
+      path: NATIVE_DB_PATH,
+      directory: NATIVE_DB_DIRECTORY
+    });
+    const base64 =
+      typeof native.data === 'string'
+        ? native.data
+        : uint8ArrayToBase64(new Uint8Array(await (native.data as Blob).arrayBuffer()));
     await Filesystem.writeFile({ path: fileName, directory: Directory.Cache, data: base64 });
     const { uri } = await Filesystem.getUri({ path: fileName, directory: Directory.Cache });
     await Share.share({ title: 'SimpleLedger backup', url: uri });
@@ -208,7 +238,11 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const base64 = uint8ArrayToBase64(bytes);
     await this.sqlite.closeConnection(DB_NAME, false);
-    await Filesystem.writeFile({ path: NATIVE_DB_PATH, directory: NATIVE_DB_DIRECTORY, data: base64 });
+    await Filesystem.writeFile({
+      path: NATIVE_DB_PATH,
+      directory: NATIVE_DB_DIRECTORY,
+      data: base64
+    });
     await this.openDb();
     return readLedgerData(this.exec);
   }

@@ -3,9 +3,14 @@
 // passed straight in.
 import type { Group, GroupTransaction, Transaction } from '@/types/ledger';
 
-function groupMemberTotals(group: Group, groupTransactions: GroupTransaction[]): Record<string, number> {
+function groupMemberTotals(
+  group: Group,
+  groupTransactions: GroupTransaction[]
+): Record<string, number> {
   const totals: Record<string, number> = {};
-  group.members.forEach(m => { totals[m] = 0; });
+  group.members.forEach(m => {
+    totals[m] = 0;
+  });
   groupTransactions
     .filter(gt => gt.groupId === group.id && Array.isArray(gt.splits))
     .forEach(gt => {
@@ -16,17 +21,23 @@ function groupMemberTotals(group: Group, groupTransactions: GroupTransaction[]):
   return totals;
 }
 
-function groupSpent(groupId: number, groupTransactions: GroupTransaction[], transactions: Transaction[]): number {
+function groupSpent(
+  groupId: number,
+  groupTransactions: GroupTransaction[],
+  transactions: Transaction[]
+): number {
   const txIds = new Set(
     groupTransactions.filter(gt => gt.groupId === groupId).map(gt => gt.transactionId)
   );
   if (!txIds.size) return 0;
-  return transactions
-    .filter(t => txIds.has(t.id))
-    .reduce((s, t) => s + t.amount, 0);
+  return transactions.filter(t => txIds.has(t.id)).reduce((s, t) => s + t.amount, 0);
 }
 
-function groupTransactionList(groupId: number, groupTransactions: GroupTransaction[], transactions: Transaction[]): Transaction[] {
+function groupTransactionList(
+  groupId: number,
+  groupTransactions: GroupTransaction[],
+  transactions: Transaction[]
+): Transaction[] {
   const txIds = new Set(
     groupTransactions.filter(gt => gt.groupId === groupId).map(gt => gt.transactionId)
   );
@@ -48,7 +59,11 @@ export interface BudgetSummary {
   transactions: Transaction[];
 }
 
-export function getBudgetsSummary({ groups, groupTransactions, transactions }: GetBudgetsSummaryParams): BudgetSummary[] {
+export function getBudgetsSummary({
+  groups,
+  groupTransactions,
+  transactions
+}: GetBudgetsSummaryParams): BudgetSummary[] {
   return groups.map(group => ({
     group,
     totals: groupMemberTotals(group, groupTransactions),

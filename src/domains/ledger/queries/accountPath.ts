@@ -56,7 +56,10 @@ export function suggestAccountPaths({ accounts, input }: SuggestAccountPathsPara
 
     let matchesPrefix = true;
     for (let i = 0; i < prefixSegments.length; i++) {
-      if (accSegments[i] !== prefixSegments[i]) { matchesPrefix = false; break; }
+      if (accSegments[i] !== prefixSegments[i]) {
+        matchesPrefix = false;
+        break;
+      }
     }
     if (!matchesPrefix) continue;
     if (!accSegments[depth - 1].startsWith(partial)) continue;

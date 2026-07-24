@@ -5,6 +5,10 @@
 // the Command is what actually decides, not the UI check).
 import type { Account } from '@/types/ledger';
 
-export function isAccountIdTaken(accounts: Account[], id: string, excludingId: string | null): boolean {
+export function isAccountIdTaken(
+  accounts: Account[],
+  id: string,
+  excludingId: string | null
+): boolean {
   return accounts.some(a => a.id === id && a.id !== excludingId);
 }

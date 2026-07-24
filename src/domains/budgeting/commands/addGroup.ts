@@ -10,6 +10,9 @@ export interface AddGroupParams {
 export function createAddGroup(repo: Repository) {
   return function addGroup({ name, members, budget }: AddGroupParams): void {
     const data = repo.getData();
-    repo.setData({ ...data, groups: [...data.groups, { id: nextId(data.groups), name, members, budget }] });
+    repo.setData({
+      ...data,
+      groups: [...data.groups, { id: nextId(data.groups), name, members, budget }]
+    });
   };
 }

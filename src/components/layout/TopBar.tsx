@@ -7,7 +7,12 @@
 // terse duplicate of it up here added noise without much value.
 import { Link, useMatch } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { NavigationMenu, NavigationMenuItem, NavigationMenuLink, NavigationMenuList } from '@/components/ui/navigation-menu';
+import {
+  NavigationMenu,
+  NavigationMenuItem,
+  NavigationMenuLink,
+  NavigationMenuList
+} from '@/components/ui/navigation-menu';
 import { NAV_TABS, type NavTab } from './navTabs';
 
 // Deliberately *not* react-router's usual `<NavLink className={({isActive}) =>
@@ -31,7 +36,8 @@ function TopBarTab({ tab }: { tab: NavTab }) {
           to={tab.to}
           className={cn(
             'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-black transition-colors hover:bg-accent',
-            isActive && 'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground'
+            isActive &&
+              'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground'
           )}
         >
           <tab.icon className="h-4 w-4 shrink-0" />

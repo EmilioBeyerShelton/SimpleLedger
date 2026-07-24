@@ -68,4 +68,11 @@ export const CREATE_TABLE_STATEMENTS: string[] = [
 
 // Full-replace writes (see ledgerRepository.ts) delete in child-to-parent
 // order to respect the foreign keys above.
-export const TABLES_IN_DELETE_ORDER = ['splits', 'group_transactions', 'groups', 'transactions', 'accounts', 'settings'];
+export const TABLES_IN_DELETE_ORDER = [
+  'splits',
+  'group_transactions',
+  'groups',
+  'transactions',
+  'accounts',
+  'settings'
+];

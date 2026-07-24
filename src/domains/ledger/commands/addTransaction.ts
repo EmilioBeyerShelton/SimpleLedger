@@ -17,7 +17,15 @@ export function createAddTransaction(repo: Repository) {
     const newId = nextId(data.transactions);
     const transactions = [...data.transactions, { ...txFields, id: newId }];
     const groupTransactions = groupId
-      ? [...data.groupTransactions, { id: nextId(data.groupTransactions), groupId, transactionId: newId, splits: splits || [] }]
+      ? [
+          ...data.groupTransactions,
+          {
+            id: nextId(data.groupTransactions),
+            groupId,
+            transactionId: newId,
+            splits: splits || []
+          }
+        ]
       : data.groupTransactions;
 
     repo.setData({ ...data, transactions, groupTransactions });

@@ -7,7 +7,13 @@
 // two-button prompt like this.
 import type { ButtonProps } from '@/components/ui/button';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 
 interface ConfirmDialogProps {
   open: boolean;
