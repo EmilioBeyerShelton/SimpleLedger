@@ -84,6 +84,13 @@ follow when adding or changing code here.
     but the wire format at the platform boundary (web: exported OPFS
     bytes; macOS: a temp-file round trip through `better-sqlite3`; iOS: the
     plugin's native `.db` file read/written directly) is SQLite, not JSON.
+12. **Only comment what actually needs explaining.** A comment should
+    carry information the code itself can't — *why* a decision was made,
+    a non-obvious tradeoff, a gotcha, a rule the code is enforcing. Don't
+    add a comment that just restates what the next line already says
+    plainly (`// increment i` above `i++`, `// the account list` above
+    `const accounts = ...`). If a comment would just repeat the code in
+    English, skip it — trust the variable/function names to carry that.
 
 ## Adding a feature
 
