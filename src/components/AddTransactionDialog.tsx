@@ -33,7 +33,12 @@ export function AddTransactionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      {/* Centered on mobile too (matching TransactionDetailDialog) until a
+          software keyboard shows up, at which point DialogContent's own
+          `centeredOnMobile` fallback switches it to the standard
+          top-anchored/drag-to-dismiss sheet — see useKeyboardVisible in
+          ui/dialog.tsx. */}
+      <DialogContent centeredOnMobile>
         <DialogHeader>
           <DialogTitle>Add expense</DialogTitle>
         </DialogHeader>

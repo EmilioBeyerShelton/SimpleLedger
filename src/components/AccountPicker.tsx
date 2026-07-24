@@ -147,18 +147,6 @@ export function AccountPicker({
           </div>
         )}
       </div>
-      {onAddNew && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          title="Add new account"
-          onClick={() => onAddNew(query)}
-        >
-          <Plus className="h-4 w-4" />
-        </Button>
-      )}
     </div>
   );
 }
