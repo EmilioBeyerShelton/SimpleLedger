@@ -18,13 +18,20 @@ follow when adding or changing code here.
    change if the shape grows.
 3. **Business logic stays in `src/domains/`, not in components or the
    store.** Balance math, budget splitting, report aggregation, and the
-   to-account classifier are pure functions/Services owned by the
-   `ledger`/`budgeting`/`reporting` Domain that has them (see
-   `ARCHITECTURE_GUIDELINES.md`) — reachable from Presentation only through
-   a Command/Query dispatched via `useLedgerStore`'s `dispatch()`/`query()`,
-   never imported directly into a page or component. The one documented
+   to-account classifier are Queries/Commands owned by the
+   `ledger`/`budgeting`/`reporting`/`settings` Domain that has them (see
+   `ARCHITECTURE_GUIDELINES.md`) — plain functions, one file per Feature
+   under that Domain's `commands/`/`queries/`. Queries are pure (no store
+   involvement — Presentation imports them directly from
+   `@/domains/<domain>` and calls them with data it already has, e.g.
+   `getAccountBalance({ accountId, transactions: data.transactions })`).
+   Commands need persistence, so they're the one place this app uses
+   dependency injection: each exports `createX(repo)`, and
+   `useLedgerStore.ts` calls that factory once and exposes the result as
+   an ordinary store method (`useLedgerStore(s => s.addTransaction)`) —
+   never call a Command's factory directly from a page. The one documented
    exception: pure, state-free input-shaping helpers a component uses
-   while composing a Command payload (e.g. `normalizeAccountId`) may be
+   while composing a Command's payload (e.g. `normalizeAccountId`) may be
    imported directly — see `ARCHITECTURE_GUIDELINES.md`'s note on this.
    Trivial formatting/lookup "view helpers" (`formatAmount`, `accountName`,
    `dateBucket`, ...) live in `src/lib/utils/format.ts` and are always fine
@@ -80,27 +87,31 @@ follow when adding or changing code here.
 
 ## Adding a feature
 
-Follow `ARCHITECTURE_GUIDELINES.md`'s Domain/Feature/UseCase shape — see
-`src/domains/ledger/features/add-transaction/` for a Command example and
-`src/domains/reporting/features/get-report-summary/` for a Query example.
+Follow `ARCHITECTURE_GUIDELINES.md`'s Domain/Feature shape — see
+`src/domains/ledger/commands/addTransaction.ts` for a Command example and
+`src/domains/reporting/queries/reportSummary.ts` for a Query example.
 
 1. Extend `LedgerData`/`normalize()` if the data shape changes.
 2. Pick the owning Domain (`ledger`, `budgeting`, `reporting`, `settings`
-   — or a new one, added to both this list and
-   `src/domains/index.ts`). Add a `Command`/`Query` + Handler under that
-   Domain's `features/`, using its `services/`/`rules/` for any math or
-   validation (add new ones there if the logic doesn't exist yet). Wire
-   the Handler into that Domain's `index.ts` registry and re-export the
-   Command/Query factory from there.
-3. Never add a new method to `useLedgerStore.ts` for a data mutation —
-   the store's `dispatch()`/`query()` bus is the only path from
-   Presentation into a Domain now. The store only grows new methods for
-   genuine `PersistenceAdapter` passthroughs (file linking, backup),
-   same as `connectExisting`/`downloadBackup` today.
+   — or a new one, added to this list). Decide Command or Query: does it
+   mutate `LedgerData`? Add a file under that Domain's `commands/`,
+   exporting `createX(repo: Repository)` (params interface defined in the
+   same file), using `rules/` for any validation (add new ones there if
+   the logic doesn't exist yet). Read-only? Add a plain function under
+   `queries/` instead — no factory, no injected dependency, just the data
+   it needs as an explicit parameter. Either way, wire it into that
+   Domain's `index.ts` (commands go through `createXCommands(repo)`;
+   queries are just re-exported).
+3. Never add a new method to `useLedgerStore.ts` by hand — Commands reach
+   the store automatically via the `createXCommands(repo)` spread in
+   `create()`. The store only grows new methods for genuine
+   `PersistenceAdapter` passthroughs (file linking, backup), same as
+   `connectExisting`/`downloadBackup` today.
 4. Build the UI in `pages/` or `components/`, using existing `ui/`
-   primitives before adding new ones. Presentation calls `dispatch()`/
-   `query()` with the Command/Query factory — it doesn't reach into a
-   Domain's `services/`/`rules/`/`repository.ts` directly.
+   primitives before adding new ones. Presentation calls a Command via
+   `useLedgerStore(s => s.theCommand)` and a Query by importing it
+   directly from `@/domains/<domain>` — it doesn't reach into a Domain's
+   `rules/` or construct a `Repository` itself.
 5. Update `ARCHITECTURE.md` and/or `ARCHITECTURE_GUIDELINES.md` if you
    changed the shape of something documented there (data shape,
    persistence contract, routing, Domain boundaries).

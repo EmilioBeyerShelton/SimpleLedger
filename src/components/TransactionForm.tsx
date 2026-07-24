@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Account, AccountFormPayload, Group, Settings, Transaction, TransactionFormPayload } from '@/types/ledger';
 import { todayStr, formatDate, accountName } from '@/lib/utils/format';
-import { saveAccountCommand, suggestToAccountQuery, rankToAccountsQuery } from '@/domains/ledger';
-import { splitEquallyQuery } from '@/domains/budgeting';
+import { suggestToAccount, rankToAccounts } from '@/domains/ledger';
+import { splitEqually } from '@/domains/budgeting';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { AccountPicker } from '@/components/AccountPicker';
 import { AccountForm } from '@/components/AccountForm';
@@ -35,13 +35,18 @@ interface TransactionFormProps {
   accounts: Account[];
   groups: Group[];
   settings?: Settings;
+  /** Transaction history used to auto-suggest the "to" account from the
+   * title as the user types (see @/domains/ledger's classifyAccount
+   * query). Optional — omit it (or pass []) to disable suggestions
+   * entirely. */
+  transactions?: Transaction[];
   initial?: TransactionFormInitial | null;
   onSave: (payload: TransactionFormPayload) => void;
   onCancel?: () => void;
   onDelete?: () => void;
 }
 
-export function TransactionForm({ accounts, groups, settings, initial, onSave, onCancel, onDelete }: TransactionFormProps) {
+export function TransactionForm({ accounts, groups, settings, transactions, initial, onSave, onCancel, onDelete }: TransactionFormProps) {
   const isEdit = !!initial;
   const preferredFromId = settings?.defaultAccountId || FALLBACK_FROM_ID;
 
@@ -71,11 +76,10 @@ export function TransactionForm({ accounts, groups, settings, initial, onSave, o
   // below knows both which field to auto-fill once the new account is
   // saved, and what to pre-fill its own Title field with.
   const [addAccountRequest, setAddAccountRequest] = useState<{ field: 'from' | 'to'; hint: string } | null>(null);
-  const dispatch = useLedgerStore(s => s.dispatch);
-  const query = useLedgerStore(s => s.query);
+  const saveAccount = useLedgerStore(s => s.saveAccount);
 
   function handleAddAccountSave(payload: AccountFormPayload) {
-    const result = dispatch(saveAccountCommand(payload));
+    const result = saveAccount(payload);
     if (!result.ok) { alert(result.error); return; }
     if (addAccountRequest?.field === 'from') setFrom(payload.id);
     else if (addAccountRequest?.field === 'to') handleToChange(payload.id);
@@ -84,19 +88,15 @@ export function TransactionForm({ accounts, groups, settings, initial, onSave, o
   }
 
   // "To" account auto-suggestion, from previous transactions with a
-  // similar title — see the ledger Domain's suggest-to-account Query.
-  // Never runs while editing an existing transaction (its "to" is already
+  // similar title — see @/domains/ledger's classifyAccount query. Never
+  // runs while editing an existing transaction (its "to" is already
   // meaningful) or once the user has picked "to" themselves for this form
   // session — the model only ever fills in a field the user hasn't
-  // touched yet. The Query rebuilds its title/account model from scratch
-  // on every call (see SuggestToAccountHandler's comment) rather than
-  // memoizing across keystrokes the way this component used to — an
-  // accepted tradeoff at this app's data scale now that the model lives
-  // behind the Domain boundary instead of a local useMemo.
+  // touched yet.
   const [toManuallySet, setToManuallySet] = useState(isEdit);
   const suggestion = useMemo(
-    () => (toManuallySet ? null : query(suggestToAccountQuery(title))),
-    [query, title, toManuallySet]
+    () => (toManuallySet ? null : suggestToAccount({ transactions: transactions ?? [], title })),
+    [transactions, title, toManuallySet]
   );
 
   useEffect(() => {
@@ -116,7 +116,7 @@ export function TransactionForm({ accounts, groups, settings, initial, onSave, o
   // scoring while tuning it — `import.meta.env.DEV` is Vite's standard
   // dev-server flag, false in every production build (web, iOS, macOS), so
   // this never ships to users.
-  const debugRanked = import.meta.env.DEV ? query(rankToAccountsQuery(title)).slice(0, 3) : [];
+  const debugRanked = import.meta.env.DEV ? rankToAccounts({ transactions: transactions ?? [], title }).slice(0, 3) : [];
 
   useEffect(() => {
     if (!groupId) { setSplitRows([]); return; }
@@ -133,7 +133,7 @@ export function TransactionForm({ accounts, groups, settings, initial, onSave, o
         amount: existing.find(s => s.member === m)?.amount ?? 0
       })));
     } else {
-      const shares = query(splitEquallyQuery(Number(amount) || 0, group.members));
+      const shares = splitEqually({ amount: Number(amount) || 0, members: group.members });
       setSplitRows(shares.map(s => ({ member: s.member, included: true, amount: s.amount })));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -142,7 +142,7 @@ export function TransactionForm({ accounts, groups, settings, initial, onSave, o
   function toggleMember(member: string) {
     const next = splitRows.map(r => (r.member === member ? { ...r, included: !r.included } : r));
     const includedMembers = next.filter(r => r.included).map(r => r.member);
-    const shares = query(splitEquallyQuery(Number(amount) || 0, includedMembers));
+    const shares = splitEqually({ amount: Number(amount) || 0, members: includedMembers });
     const shareMap = Object.fromEntries(shares.map(s => [s.member, s.amount]));
     setSplitRows(next.map(r => (r.included ? { ...r, amount: shareMap[r.member] ?? 0 } : r)));
   }
@@ -153,7 +153,7 @@ export function TransactionForm({ accounts, groups, settings, initial, onSave, o
 
   function rebalanceEqually() {
     const includedMembers = splitRows.filter(r => r.included).map(r => r.member);
-    const shares = query(splitEquallyQuery(Number(amount) || 0, includedMembers));
+    const shares = splitEqually({ amount: Number(amount) || 0, members: includedMembers });
     const shareMap = Object.fromEntries(shares.map(s => [s.member, s.amount]));
     setSplitRows(rows => rows.map(r => (r.included ? { ...r, amount: shareMap[r.member] ?? 0 } : r)));
   }

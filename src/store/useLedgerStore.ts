@@ -1,40 +1,42 @@
-// The single source of truth for app state, and the boundary between the
-// Presentation layer and the Business Domain (`src/domains/`) — see
-// ARCHITECTURE_GUIDELINES.md. Replaces the original js/store.js
-// `useStore()` hook + the mutation helpers that lived in js/app.js, both
-// folded into one Zustand store so every page/component can select just
-// the slice it needs instead of drilling props through a tree.
+// The single source of truth for app state. Replaces the original
+// js/store.js `useStore()` hook + the mutation helpers that lived in
+// js/app.js — both are folded into one Zustand store so every
+// page/component can select just the slice it needs instead of drilling
+// props through a tree.
 //
-// Per ARCHITECTURE_GUIDELINES.md ("What changes in the store"), this file
-// no longer contains business logic itself. `dispatch()`/`query()` are a
-// small command/query bus: Presentation builds a Command or Query object
-// (via a factory re-exported from `@/domains/<domain>`) and hands it here;
-// this store looks up the matching CommandHandler/QueryHandler in the
-// registry aggregated at `src/domains/index.ts` and calls it. This store's
-// only remaining jobs are: hold the current `LedgerData` + `fileStatus`,
-// route dispatched Commands/Queries to the right Domain Handler, and
-// persist the result — never decide *what* a mutation should do.
+// Business logic lives in `src/domains/` (see ARCHITECTURE_GUIDELINES.md),
+// not here. Each Domain's mutating Commands are plain functions that need
+// one dependency injected — read/write access to the current `LedgerData`
+// — so `createXCommands(repo)` factories build them once, right here,
+// closing over the `repo` object below, and this store just spreads the
+// results into its own state so every page can call e.g.
+// `useLedgerStore(s => s.addTransaction)` exactly like before this
+// Domain split existed. Pure Queries need no such wiring — they're plain
+// functions Presentation imports directly from `@/domains/<domain>` and
+// calls with data it already has (see any `queries/*.ts` file's comment).
 //
-// The file-linking/backup/init methods below (`connectExisting`,
-// `connectNew`, `reconnect`, `disconnect`, `downloadBackup`,
-// `uploadBackup`, `init`) are the one deliberate exception (see
-// ARCHITECTURE_GUIDELINES.md's adaptation note #4 is about network zones;
-// this is closer to note #2): they're direct Infrastructure passthroughs
-// to the `PersistenceAdapter` port (rule #1 in .claude/CLAUDE.md), not
-// Business Domain UseCases — there's no business rule in "open a file
-// picker" or "read a linked file's bytes", so wrapping them in a Command
-// would just be ceremony around what the source pattern's own Presentation
-// layer already allows: calling Infrastructure directly for parts of the
-// app that have no Business Domain content.
+// Persistence is delegated entirely to a PersistenceAdapter (web /
+// Capacitor / Electron — see src/lib/persistence). This store doesn't know
+// or care which platform it's running on. The file-linking/backup methods
+// at the bottom (`connectExisting`, `downloadBackup`, etc.) talk to that
+// adapter directly rather than through a Domain — there's no business
+// rule in "open a file picker", so wrapping them in a Command would just
+// be ceremony (see ARCHITECTURE_GUIDELINES.md's note on this).
 import { create } from 'zustand';
 import type { LedgerData } from '@/types/ledger';
-import type { Command, Query } from '@/domains/shared/cqrs';
-import { commandHandlers, queryHandlers } from '@/domains';
+import type { Repository } from '@/domains/shared/repository';
+import { createLedgerCommands } from '@/domains/ledger';
+import { createBudgetingCommands } from '@/domains/budgeting';
+import { createSettingsCommands } from '@/domains/settings';
 import { getPersistenceAdapter } from '@/lib/persistence';
 import type { PersistenceAdapter, FileLinkStatus } from '@/lib/persistence/types';
 import { normalize, defaultData } from '@/lib/persistence/normalize';
 
-interface LedgerState {
+type LedgerCommands = ReturnType<typeof createLedgerCommands>;
+type BudgetingCommands = ReturnType<typeof createBudgetingCommands>;
+type SettingsCommands = ReturnType<typeof createSettingsCommands>;
+
+interface LedgerState extends LedgerCommands, BudgetingCommands, SettingsCommands {
   data: LedgerData | null;
   loading: boolean;
   fileStatus: FileLinkStatus;
@@ -42,18 +44,11 @@ interface LedgerState {
 
   init: () => Promise<void>;
 
-  // Central mutation entry point — mirrors store.js's `update()`. Only
-  // ever called from `dispatch()` below and from the adapter-passthrough
-  // methods at the bottom of this file, never from Presentation directly.
+  // Central mutation entry point — mirrors store.js's `update()`. Called
+  // by every Domain Command (via the injected `repo.setData()` below) and
+  // by the adapter-passthrough methods at the bottom of this file; never
+  // called directly from Presentation.
   mutate: (updater: (prev: LedgerData) => LedgerData) => void;
-
-  /** Routes a Command to its Domain's CommandHandler (see
-   * `src/domains/index.ts`), persists the Handler's returned `LedgerData`
-   * if it actually changed, and returns the Handler's `Result`. */
-  dispatch: <R>(command: Command<R>) => R;
-  /** Routes a Query to its Domain's QueryHandler and returns its
-   * `QueryResult`. Read-only — never touches `mutate()`. */
-  query: <R>(query: Query<R>) => R;
 
   connectExisting: () => Promise<void>;
   connectNew: () => Promise<void>;
@@ -78,106 +73,98 @@ interface LedgerState {
 // instead of re-running the adapter's setup.
 let initPromise: Promise<void> | null = null;
 
-export const useLedgerStore = create<LedgerState>((set, get) => ({
-  data: null,
-  loading: true,
-  fileStatus: { supported: false, linked: false, name: null, needsReconnect: false, error: null },
-  adapter: null,
+export const useLedgerStore = create<LedgerState>((set, get) => {
+  // The one dependency every Domain Command factory needs — see
+  // src/domains/shared/repository.ts. `setData` routes through this
+  // store's own `mutate()` so persistence keeps working exactly as it did
+  // before the Domain split.
+  const repo: Repository = {
+    getData: () => {
+      const { data } = get();
+      if (!data) throw new Error('useLedgerStore: a Command/Query ran before init() resolved.');
+      return data;
+    },
+    setData: next => get().mutate(() => next)
+  };
 
-  init: () => {
-    if (!initPromise) {
-      initPromise = (async () => {
-        const adapter = await getPersistenceAdapter();
-        const { data, fileStatus } = await adapter.loadInitial();
-        set({ data, fileStatus, adapter, loading: false });
-      })();
+  return {
+    data: null,
+    loading: true,
+    fileStatus: { supported: false, linked: false, name: null, needsReconnect: false, error: null },
+    adapter: null,
+
+    init: () => {
+      if (!initPromise) {
+        initPromise = (async () => {
+          const adapter = await getPersistenceAdapter();
+          const { data, fileStatus } = await adapter.loadInitial();
+          set({ data, fileStatus, adapter, loading: false });
+        })();
+      }
+      return initPromise;
+    },
+
+    mutate: updater => {
+      const { data, adapter } = get();
+      if (!data) return;
+      const next = updater(data);
+      set({ data: next });
+      adapter?.persistLocal(next);
+      adapter?.writeLinkedFile(next).then(status => {
+        if (status) set({ fileStatus: status });
+      });
+    },
+
+    ...createLedgerCommands(repo),
+    ...createBudgetingCommands(repo),
+    ...createSettingsCommands(repo),
+
+    connectExisting: async () => {
+      const { adapter } = get();
+      const result = await adapter?.connectExisting();
+      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      else if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
+
+    connectNew: async () => {
+      const { adapter } = get();
+      const result = await adapter?.connectNew();
+      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      else if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
+
+    reconnect: async () => {
+      const { adapter } = get();
+      const result = await adapter?.reconnect();
+      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      else if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
+
+    disconnect: async () => {
+      const { adapter } = get();
+      await adapter?.disconnect();
+      if (adapter) set({ fileStatus: adapter.getFileStatus() });
+    },
+
+    downloadBackup: async () => {
+      const { adapter, data } = get();
+      if (!adapter || !data) return;
+      await adapter.downloadBackup(data);
+    },
+
+    uploadBackup: async file => {
+      const { adapter } = get();
+      if (!adapter) return { ok: false, error: 'No storage adapter available.' };
+      try {
+        const parsed = normalize(await adapter.uploadBackup(file));
+        get().mutate(() => parsed);
+        return { ok: true };
+      } catch (err: any) {
+        return { ok: false, error: err.message || 'Could not read that file.' };
+      }
     }
-    return initPromise;
-  },
-
-  mutate: updater => {
-    const { data, adapter } = get();
-    if (!data) return;
-    const next = updater(data);
-    set({ data: next });
-    adapter?.persistLocal(next);
-    adapter?.writeLinkedFile(next).then(status => {
-      if (status) set({ fileStatus: status });
-    });
-  },
-
-  dispatch: command => {
-    const { data } = get();
-    if (!data) throw new Error('useLedgerStore.dispatch: called before init() resolved.');
-    const handler = commandHandlers[command.type];
-    if (!handler) throw new Error(`useLedgerStore.dispatch: no CommandHandler registered for "${command.type}".`);
-    const { data: nextData, result } = handler(data, command);
-    // Reference equality, not a deep diff — every Handler that rejects a
-    // Command returns the exact `data` it was given (see CommandOutcome's
-    // comment in src/domains/shared/cqrs.ts) rather than a clone, so this
-    // is how a rejected Command (e.g. deleting an in-use account) skips
-    // persisting/re-rendering, mirroring the pre-refactor `deleteAccount`.
-    if (nextData !== data) get().mutate(() => nextData);
-    // The registry is intentionally untyped internally (Record<string,
-    // CommandHandler<any>>) — see cqrs.ts's header comment on the R
-    // phantom type. This `any` cast is the one place that "type safety at
-    // the edges, loose typing in the bus itself" tradeoff becomes visible.
-    return result as any;
-  },
-
-  query: q => {
-    const { data } = get();
-    if (!data) throw new Error('useLedgerStore.query: called before init() resolved.');
-    const handler = queryHandlers[q.type];
-    if (!handler) throw new Error(`useLedgerStore.query: no QueryHandler registered for "${q.type}".`);
-    return handler(data, q) as any;
-  },
-
-  connectExisting: async () => {
-    const { adapter } = get();
-    const result = await adapter?.connectExisting();
-    if (result) set({ data: result.data, fileStatus: result.fileStatus });
-    else if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  connectNew: async () => {
-    const { adapter } = get();
-    const result = await adapter?.connectNew();
-    if (result) set({ data: result.data, fileStatus: result.fileStatus });
-    else if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  reconnect: async () => {
-    const { adapter } = get();
-    const result = await adapter?.reconnect();
-    if (result) set({ data: result.data, fileStatus: result.fileStatus });
-    else if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  disconnect: async () => {
-    const { adapter } = get();
-    await adapter?.disconnect();
-    if (adapter) set({ fileStatus: adapter.getFileStatus() });
-  },
-
-  downloadBackup: async () => {
-    const { adapter, data } = get();
-    if (!adapter || !data) return;
-    await adapter.downloadBackup(data);
-  },
-
-  uploadBackup: async file => {
-    const { adapter } = get();
-    if (!adapter) return { ok: false, error: 'No storage adapter available.' };
-    try {
-      const parsed = normalize(await adapter.uploadBackup(file));
-      get().mutate(() => parsed);
-      return { ok: true };
-    } catch (err: any) {
-      return { ok: false, error: err.message || 'Could not read that file.' };
-    }
-  }
-}));
+  };
+});
 
 // Exported for tests / the empty-state fallback in App.tsx.
 export { defaultData };

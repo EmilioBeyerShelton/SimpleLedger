@@ -4,7 +4,6 @@
 // .sqlite3 database snapshots too, on every platform.
 import { useRef, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
-import { setDefaultAccountCommand, loadDemoDataCommand, clearDataCommand } from '@/domains/settings';
 import { AccountPicker } from '@/components/AccountPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
@@ -22,13 +21,15 @@ export default function SettingsPage() {
   const data = useLedgerStore(s => s.data)!;
   const adapter = useLedgerStore(s => s.adapter);
   const fileStatus = useLedgerStore(s => s.fileStatus);
-  const dispatch = useLedgerStore(s => s.dispatch);
+  const setDefaultAccount = useLedgerStore(s => s.setDefaultAccount);
   const connectExisting = useLedgerStore(s => s.connectExisting);
   const connectNew = useLedgerStore(s => s.connectNew);
   const reconnect = useLedgerStore(s => s.reconnect);
   const disconnect = useLedgerStore(s => s.disconnect);
   const downloadBackup = useLedgerStore(s => s.downloadBackup);
   const uploadBackup = useLedgerStore(s => s.uploadBackup);
+  const loadDemoData = useLedgerStore(s => s.loadDemoData);
+  const clearData = useLedgerStore(s => s.clearData);
   const uploadInput = useRef<HTMLInputElement>(null);
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -47,12 +48,12 @@ export default function SettingsPage() {
   }
 
   function handleLoadDemoData() {
-    dispatch(loadDemoDataCommand());
+    loadDemoData();
     toast('Loaded demo data.');
   }
 
   function handleClearData() {
-    dispatch(clearDataCommand());
+    clearData();
     toast('Data cleared.');
   }
 
@@ -70,7 +71,7 @@ export default function SettingsPage() {
         <CardHeader><CardTitle className="text-base">Default account</CardTitle></CardHeader>
         <CardContent className="flex flex-col gap-2">
           <p className="text-sm text-muted-foreground">Pre-selected as "From" whenever you add a new expense.</p>
-          <AccountPicker accounts={data.accounts} value={data.settings.defaultAccountId} onChange={id => dispatch(setDefaultAccountCommand(id))} placeholder="Type or pick an account" />
+          <AccountPicker accounts={data.accounts} value={data.settings.defaultAccountId} onChange={setDefaultAccount} placeholder="Type or pick an account" />
         </CardContent>
       </Card>
 

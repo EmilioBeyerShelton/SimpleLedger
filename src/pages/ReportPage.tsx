@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { formatAmount } from '@/lib/utils/format';
-import { getReportSummaryQuery } from '@/domains/reporting';
+import { getReportSummary } from '@/domains/reporting';
 import { AccountPicker } from '@/components/AccountPicker';
 import { PieChart, type PieSlice } from '@/components/PieChart';
 import { SankeyChart } from '@/components/SankeyChart';
@@ -20,7 +20,6 @@ const PALETTE = ['#2f5d50', '#c98a1f', '#7a4fa3', '#2f7f8f', '#a3452f', '#4f7a2f
 
 export default function ReportPage() {
   const data = useLedgerStore(s => s.data)!;
-  const query = useLedgerStore(s => s.query);
   const defaultId = data.settings.defaultAccountId;
 
   const [accountId, setAccountId] = useState<string>(defaultId || data.accounts[0]?.id || '');
@@ -30,7 +29,7 @@ export default function ReportPage() {
   const [depth, setDepth] = useState(2);
   const [chartType, setChartType] = useState<'pie' | 'sankey'>('pie');
 
-  const summary = query(getReportSummaryQuery({ accountId, mode, dateFrom, dateTo, depth }));
+  const summary = getReportSummary({ transactions: data.transactions, accounts: data.accounts, accountId, mode, dateFrom, dateTo, depth });
   const { maxDepth, effectiveDepth, grouped, total, sankey: sankeyData, filteredCount } = summary;
 
   const slices: PieSlice[] = grouped.map((g, i) => ({ ...g, color: PALETTE[i % PALETTE.length] }));

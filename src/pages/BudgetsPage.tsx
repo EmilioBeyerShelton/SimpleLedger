@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { formatAmount, formatDate } from '@/lib/utils/format';
-import { addGroupCommand, deleteGroupCommand, getBudgetsSummaryQuery, updateGroupBudgetCommand } from '@/domains/budgeting';
+import { getBudgetsSummary } from '@/domains/budgeting';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { X } from 'lucide-react';
@@ -11,9 +11,10 @@ import { cn } from '@/lib/utils';
 
 export default function BudgetsPage() {
   const data = useLedgerStore(s => s.data)!;
-  const dispatch = useLedgerStore(s => s.dispatch);
-  const query = useLedgerStore(s => s.query);
-  const summaries = query(getBudgetsSummaryQuery());
+  const addGroup = useLedgerStore(s => s.addGroup);
+  const updateGroupBudget = useLedgerStore(s => s.updateGroupBudget);
+  const deleteGroup = useLedgerStore(s => s.deleteGroup);
+  const summaries = getBudgetsSummary({ groups: data.groups, groupTransactions: data.groupTransactions, transactions: data.transactions });
 
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState('');
@@ -28,7 +29,7 @@ export default function BudgetsPage() {
     if (!trimmedName) return;
     if (members.length === 0) { alert('Add at least one member (comma separated).'); return; }
     const budget = budgetAmount.trim() && !Number.isNaN(Number(budgetAmount)) ? Number(budgetAmount) : null;
-    dispatch(addGroupCommand(trimmedName, members, budget));
+    addGroup({ name: trimmedName, members, budget });
     setName('');
     setMembersText('');
     setBudgetAmount('');
@@ -41,7 +42,7 @@ export default function BudgetsPage() {
       ? `Delete this budget? It's linked to ${usageCount} expense(s) — those expenses stay, only the link is removed.`
       : 'Delete this budget?';
     if (!confirm(msg)) return;
-    dispatch(deleteGroupCommand(id));
+    deleteGroup(id);
   }
 
   return (
@@ -99,7 +100,7 @@ export default function BudgetsPage() {
                   step="0.01"
                   min="0"
                   placeholder="Set a budget…"
-                  onBlur={e => dispatch(updateGroupBudgetCommand(g.id, e.target.value))}
+                  onBlur={e => updateGroupBudget({ id: g.id, raw: e.target.value })}
                   onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                 />
               </div>
@@ -118,7 +119,7 @@ export default function BudgetsPage() {
               <div className="mt-3 flex flex-col gap-2 border-t pt-3">
                 {hasBudget && (
                   <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <input type="checkbox" checked readOnly onChange={() => dispatch(updateGroupBudgetCommand(g.id, ''))} className="h-4 w-4" />
+                    <input type="checkbox" checked readOnly onChange={() => updateGroupBudget({ id: g.id, raw: '' })} className="h-4 w-4" />
                     Has a budget — uncheck to remove it
                   </label>
                 )}

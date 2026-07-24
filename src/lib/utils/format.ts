@@ -7,10 +7,11 @@
 // framework-free pure functions) rather than under src/domains/ — moving
 // them there would incorrectly suggest they're gated behind a UseCase.
 //
-// Contrast with src/domains/ledger/services/balanceService.ts or
-// src/domains/budgeting/services/splitService.ts, which *do* encode real
-// business logic (double-entry balance math, budget splitting) and are
-// only reachable from Presentation through a QueryHandler.
+// Contrast with src/domains/ledger/queries/accountBalance.ts or
+// src/domains/budgeting/queries/splitEqually.ts, which *do* encode real
+// business logic (double-entry balance math, budget splitting) and live
+// in the owning Domain rather than here, even though — like these — they
+// end up being plain functions Presentation calls directly.
 //
 // Moved here from the old lib/utils/ledger.ts, verbatim except for split.
 import type { Account, Group } from '@/types/ledger';

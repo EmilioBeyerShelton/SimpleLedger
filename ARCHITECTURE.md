@@ -31,12 +31,12 @@ portToReact/
   src/
     types/ledger.ts        Account/Transaction/Group/GroupTransaction/Settings — the data shape
     domains/                Business Domain layer — see ARCHITECTURE_GUIDELINES.md
-      shared/                cqrs.ts (Command/Query/Handler types), nextId.ts
+      shared/                repository.ts (the Repository DI shape), nextId.ts
       ledger/, budgeting/, reporting/, settings/
-        services/, rules/, repository.ts     Domain-internal — never imported by Presentation
-        features/<name>/{*Command.ts|*Query.ts, *Handler.ts}
-        index.ts             the Domain's public surface: registries + Command/Query factories
-      index.ts               aggregates every Domain's registry into the one bus the store uses
+        rules/                Domain-internal predicates — never imported by Presentation
+        commands/<name>.ts     mutations: createX(repo) factory, params typed in the same file
+        queries/<name>.ts      pure reads: plain function, params typed in the same file
+        index.ts               the Domain's public surface: createXCommands(repo) + re-exported queries
     lib/
       utils/format.ts        Presentation-layer "view helpers": formatting + trivial name lookups
       utils/image.ts         canvas-based photo downscale/recompress (no DOM-free constraint — see "Expense photos")
@@ -57,8 +57,9 @@ portToReact/
         electronBridge.d.ts      types for window.electronLedger
         index.ts                 platform detection + adapter factory
     store/
-      useLedgerStore.ts      Zustand store — state + a dispatch()/query() bus into src/domains/,
-                              talks only to PersistenceAdapter (see "State management" below)
+      useLedgerStore.ts      Zustand store — state + every Domain's Commands (wired up once via
+                              createXCommands(repo) factories), talks only to PersistenceAdapter
+                              (see "State management" below)
     components/
       ui/                    shadcn/ui primitives (button, input, dialog, select, navigation-menu, ...)
       layout/                TopBar (desktop nav + title), BottomNav (mobile nav), navTabs.ts (shared tab list)
@@ -72,10 +73,11 @@ portToReact/
 ```
 
 See `ARCHITECTURE_GUIDELINES.md` for the full rationale behind the
-`domains/` tree (the Domain/Feature/UseCase/CQRS pattern it implements,
-and the specific adaptations this app's client-only, single-process
-nature required). This section only covers where things live; that file
-covers why.
+`domains/` tree (the Domain/Feature pattern it implements, and the
+specific adaptations this app's client-only, single-process nature
+required — including why Commands/Queries are plain functions here
+rather than the object-plus-dispatcher shape the source pattern uses).
+This section only covers where things live; that file covers why.
 
 ## State management: Zustand
 
@@ -85,24 +87,27 @@ groupTransactions, settings) plus `fileStatus` and a reference to the
 active `PersistenceAdapter`.
 
 Business logic no longer lives in this store (see
-`ARCHITECTURE_GUIDELINES.md`) — pages build a Command or Query (factories
-re-exported from `@/domains/<domain>`) and call `useLedgerStore(s =>
-s.dispatch)`/`s.query` with it. `dispatch()` routes to the matching
-Domain's CommandHandler (via the registry in `src/domains/index.ts`), then:
+`ARCHITECTURE_GUIDELINES.md`) — it's just wiring now. At creation time it
+builds one `repo` object (`{ getData, setData }`) and calls each Domain's
+`createXCommands(repo)` factory once, spreading the resulting functions
+(`addTransaction`, `saveAccount`, `addGroup`, ...) straight into its own
+state, so pages call them exactly like any other Zustand action:
+`useLedgerStore(s => s.addTransaction)`. Every mutation still goes through
+`mutate()`, which mirrors the original `store.js`'s `update()`:
 
-1. Take the Handler's returned next `LedgerData` (or, if the Command was
-   rejected, the same object it was given — see `mutate()` below).
-2. `set()` it if it actually changed (React re-renders).
+1. Compute the next state (now inside the Domain's Command function,
+   which calls `repo.setData(next)` — that call is what triggers the
+   steps below).
+2. `set()` it (React re-renders).
 3. Fire-and-forget `persistLocal()` (always-on store) and
    `writeLinkedFile()` (only if a file is linked) through the adapter.
 
-That three-step sequence still lives in `mutate()`, which mirrors the
-original `store.js`'s `update()` — `dispatch()` is the only caller of it
-now, aside from the file-linking/backup methods at the bottom of the store
-(`connectExisting`, `downloadBackup`, etc.), which talk to
-`PersistenceAdapter` directly since they have no Business Domain content
-(see `ARCHITECTURE_GUIDELINES.md`'s note on this). `query()` is
-read-only — it never touches `mutate()`.
+Reads work differently: a Query is a plain function with no dependency on
+the store at all (see `ARCHITECTURE_GUIDELINES.md`'s "Commands, Queries,
+and dependency injection"), so pages import it directly from
+`@/domains/<domain>` and call it with the relevant slice of `data` —
+e.g. `getAccountBalance({ accountId, transactions: data.transactions })`
+in `AccountsPage.tsx`. No store method, no `mutate()` involved.
 
 Pages select just the slice/actions they need
 (`useLedgerStore(s => s.data)`), so unrelated state changes don't cause

@@ -1,33 +1,22 @@
 // Public surface of the `budgeting` Domain — see ledger/index.ts's header
 // comment for the same convention applied here.
-import type { CommandHandlerRegistry, QueryHandlerRegistry } from '@/domains/shared/cqrs';
+import type { Repository } from '@/domains/shared/repository';
+import { createAddGroup } from './commands/addGroup';
+import { createUpdateGroupBudget } from './commands/updateGroupBudget';
+import { createDeleteGroup } from './commands/deleteGroup';
 
-import { ADD_GROUP } from './features/add-group/AddGroupCommand';
-import { addGroupHandler } from './features/add-group/AddGroupHandler';
-import { UPDATE_GROUP_BUDGET } from './features/update-group-budget/UpdateGroupBudgetCommand';
-import { updateGroupBudgetHandler } from './features/update-group-budget/UpdateGroupBudgetHandler';
-import { DELETE_GROUP } from './features/delete-group/DeleteGroupCommand';
-import { deleteGroupHandler } from './features/delete-group/DeleteGroupHandler';
+export function createBudgetingCommands(repo: Repository) {
+  return {
+    addGroup: createAddGroup(repo),
+    updateGroupBudget: createUpdateGroupBudget(repo),
+    deleteGroup: createDeleteGroup(repo)
+  };
+}
 
-import { GET_BUDGETS_SUMMARY } from './features/get-budgets-summary/GetBudgetsSummaryQuery';
-import { getBudgetsSummaryHandler } from './features/get-budgets-summary/GetBudgetsSummaryHandler';
-import { SPLIT_EQUALLY } from './features/split-equally/SplitEquallyQuery';
-import { splitEquallyHandler } from './features/split-equally/SplitEquallyHandler';
+export type { AddGroupParams } from './commands/addGroup';
+export type { UpdateGroupBudgetParams } from './commands/updateGroupBudget';
 
-export const commandHandlers: CommandHandlerRegistry = {
-  [ADD_GROUP]: addGroupHandler,
-  [UPDATE_GROUP_BUDGET]: updateGroupBudgetHandler,
-  [DELETE_GROUP]: deleteGroupHandler
-};
-
-export const queryHandlers: QueryHandlerRegistry = {
-  [GET_BUDGETS_SUMMARY]: getBudgetsSummaryHandler,
-  [SPLIT_EQUALLY]: splitEquallyHandler
-};
-
-export { addGroupCommand } from './features/add-group/AddGroupCommand';
-export { updateGroupBudgetCommand } from './features/update-group-budget/UpdateGroupBudgetCommand';
-export { deleteGroupCommand } from './features/delete-group/DeleteGroupCommand';
-export { getBudgetsSummaryQuery } from './features/get-budgets-summary/GetBudgetsSummaryQuery';
-export type { BudgetSummary } from './features/get-budgets-summary/GetBudgetsSummaryQuery';
-export { splitEquallyQuery } from './features/split-equally/SplitEquallyQuery';
+export { splitEqually } from './queries/splitEqually';
+export type { SplitEquallyParams } from './queries/splitEqually';
+export { getBudgetsSummary } from './queries/budgetsSummary';
+export type { GetBudgetsSummaryParams, BudgetSummary } from './queries/budgetsSummary';

@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { accountName, dateBucket, formatAmount, formatDayLabel, groupName } from '@/lib/utils/format';
-import { addTransactionCommand, updateTransactionCommand, deleteTransactionCommand } from '@/domains/ledger';
 import { AccountPicker } from '@/components/AccountPicker';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TransactionDetail } from '@/components/TransactionDetail';
@@ -20,7 +19,9 @@ type Row = { type: 'divider'; label: string; key: string } | { type: 'day'; labe
 
 export default function TransactionsPage() {
   const data = useLedgerStore(s => s.data)!;
-  const dispatch = useLedgerStore(s => s.dispatch);
+  const addTransaction = useLedgerStore(s => s.addTransaction);
+  const updateTransaction = useLedgerStore(s => s.updateTransaction);
+  const deleteTransaction = useLedgerStore(s => s.deleteTransaction);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   // Tapping a row opens the dialog in read-only detail mode (TransactionDetail);
@@ -208,8 +209,9 @@ export default function TransactionsPage() {
             <TransactionForm
               accounts={data.accounts}
               groups={data.groups}
+              transactions={data.transactions}
               initial={editingInitial}
-              onSave={patch => { dispatch(updateTransactionCommand(editingInitial.id, patch)); setIsEditingTx(false); toast('Expense updated.'); }}
+              onSave={patch => { updateTransaction({ id: editingInitial.id, payload: patch }); setIsEditingTx(false); toast('Expense updated.'); }}
               onCancel={() => setIsEditingTx(false)}
               onDelete={() => {
                 // Deliberately don't close the edit dialog here — Radix
@@ -232,7 +234,7 @@ export default function TransactionsPage() {
         confirmLabel="Delete"
         onConfirm={() => {
           if (!pendingDelete) return;
-          dispatch(deleteTransactionCommand(pendingDelete.id));
+          deleteTransaction(pendingDelete.id);
           setEditingId(null);
           setIsEditingTx(false);
           toast('Expense deleted.');
@@ -246,7 +248,8 @@ export default function TransactionsPage() {
             accounts={data.accounts}
             groups={data.groups}
             settings={data.settings}
-            onSave={tx => { dispatch(addTransactionCommand(tx)); setShowAdd(false); toast('Expense added.'); }}
+            transactions={data.transactions}
+            onSave={tx => { addTransaction(tx); setShowAdd(false); toast('Expense added.'); }}
             onCancel={() => setShowAdd(false)}
           />
         </DialogContent>
