@@ -199,7 +199,11 @@ export default function TransactionsPage() {
               onSave={patch => { updateTransaction(editingInitial.id, patch); setEditingId(null); toast('Expense updated.'); }}
               onCancel={() => setEditingId(null)}
               onDelete={() => {
-                setEditingId(null);
+                // Deliberately don't close the edit dialog here — Radix
+                // Dialogs nest cleanly (each has its own portal + focus/
+                // escape layer), so the confirm dialog just stacks on top
+                // of it. Canceling the confirm leaves the edit dialog open
+                // underneath; confirming closes both together below.
                 setPendingDelete({ id: editingInitial.id, title: editingInitial.title });
               }}
             />
@@ -216,6 +220,7 @@ export default function TransactionsPage() {
         onConfirm={() => {
           if (!pendingDelete) return;
           deleteTransaction(pendingDelete.id);
+          setEditingId(null);
           toast('Expense deleted.');
         }}
       />
