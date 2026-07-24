@@ -76,7 +76,13 @@ export function TransactionDetailDialog({
           switching to TransactionForm afterward (via "Edit") doesn't remount
           the dialog, so this only ever matters once, at the initial open. */}
       <Dialog open={!!transaction} onOpenChange={open => !open && handleClose()}>
-        <DialogContent onOpenAutoFocus={e => e.preventDefault()}>
+        {/* Centered (mobile too) in read-only mode — matches the desktop
+            presentation and gives the detail view a calmer, "card" feel
+            since there's nothing to scroll to or type into. Edit mode drops
+            back to the default top-anchored layout: it's a real form (with
+            a keyboard likely coming up for it anyway), so the usual
+            drag-to-dismiss sheet behavior is more useful there. */}
+        <DialogContent centeredOnMobile={!isEditing} onOpenAutoFocus={e => e.preventDefault()}>
           <DialogHeader>
             <DialogTitle>
               {isEditing ? 'Edit expense' : transaction?.title || 'Expense details'}
