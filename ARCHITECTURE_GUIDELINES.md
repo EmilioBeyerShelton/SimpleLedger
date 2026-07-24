@@ -1,13 +1,13 @@
-# SimpleLedger — Architecture Guidelines (target state)
+# SimpleLedger — Architecture Guidelines
 
 This document adapts the **Domain-Oriented Layered Architecture** pattern
 (four strict layers; business logic split into Domains → Features →
-UseCases; CQRS-style Command/Query handlers) to `portToReact/`. It is
-**forward-looking**: it describes the structure the codebase is moving
-*to*, via a project-wide refactor, not the structure that exists today.
-`ARCHITECTURE.md` remains the accurate description of the current
-(pre-refactor) code and the platform/persistence details that don't
-change as part of this move — read it alongside this file.
+UseCases; CQRS-style Command/Query handlers) to `portToReact/`. The
+project-wide refactor this document originally proposed has been carried
+out — `src/domains/` (below) is the current, real structure, not an
+aspiration. `ARCHITECTURE.md` remains the accurate description of the
+codebase's other details (platform/persistence specifics, UI, routing)
+that this refactor didn't change — read it alongside this file.
 
 The source pattern was distilled from a backend service (controllers,
 HTTP, multiple bounded business areas). SimpleLedger is a client-only SPA
@@ -222,40 +222,66 @@ refactor — formatting helpers that aren't business rules can stay as
 Infrastructure-ish shared utils; balance math, budget splitting, and date
 bucketing move into the owning Domain's `services/`.
 
-## Migration path
+## What the refactor actually did
 
-This is a guideline for new/refactored code, not a mandate to rewrite
-everything in one pass. Suggested order, one Domain at a time:
+The migration ran as one pass across all four Domains rather than the
+staged rollout originally sketched here, since the codebase was small
+enough (a few dozen files) that keeping two parallel paths alive would
+have cost more than it saved. For a larger future change to this
+structure, still prefer landing one Domain at a time behind
+`npm run build`, per the "Adding a feature" workflow in `.claude/CLAUDE.md`.
 
-1. Stand up `src/domains/ledger/` first (accounts + transactions are the
-   foundation everything else depends on). Port `lib/utils/ledger.ts`'s
-   balance logic into `services/`, and the account-deletion-guard logic
-   (if present) into `rules/`.
-2. Convert `TransactionsPage`/`AccountsPage`'s existing store calls to
-   dispatch Commands/Queries against the new `ledger` Domain, one
-   mutation at a time, verifying `npm run build` and mobile-width UI
-   after each.
-3. Repeat for `budgeting` (Budgets tab, groups/splits), `reporting`
-   (Report tab), then `settings`.
-4. Only after a Domain's UseCases exist should its old logic be deleted
-   from `lib/utils/ledger.ts`/the store — keep both paths working during
-   the transition rather than deleting first and porting second.
+Where business logic used to live directly in `lib/utils/ledger.ts`,
+`lib/utils/classifyAccount.ts`, `lib/utils/demoData.ts`, and inline in
+`useLedgerStore.ts`'s mutation methods, it now lives in the matching
+Domain's `services/`/`rules/` plus a `features/<name>/{Command|Query,
+Handler}.ts` pair — those three `lib/utils/` files no longer exist.
+`lib/utils/format.ts` is what's left of `lib/utils/ledger.ts`: the
+formatting/lookup functions that are Presentation-layer view helpers, not
+business logic (see below).
 
-## Open questions to settle before/while refactoring
+### The three open questions this document originally left unresolved
 
-- Should `AddTransactionHandler` (ledger) and a future
-  `SettleGroupTransactionHandler` (budgeting) share a single store
-  `dispatch()` transaction, or does budgeting's handler call ledger's
-  handler synchronously inside its own execution? (Affects how "cross-
-  Domain via UseCases" is implemented mechanically in a single-threaded
-  in-memory store, not over a network.)
-- Do `reporting`'s Builders replace or wrap the sankey/pie data-prep code
-  currently inline in `PieChart.tsx`/`SankeyChart.tsx`, or does chart
-  data prep stay a Presentation-layer concern (since it's about
-  chart-library shape, not a business fact) with `reporting` UseCases
-  only providing the underlying aggregated numbers?
-- Where do `PhotoPicker`/`PhotoCropDialog`'s capture-crop-compress flow
-  live — is "attach a receipt photo" a `ledger` Feature (UseCase:
-  `AttachReceiptPhotoCommand`) with `lib/utils/image.ts` staying
-  Infrastructure underneath it, or does it stay entirely in Presentation
-  as it is today since nothing about it is a business rule?
+- **Cross-Domain UseCase calls**: not yet exercised — no Feature so far
+  needs `budgeting` to invoke a `ledger` UseCase directly (today's
+  `budgeting` Commands only touch `groups`/`groupTransactions`, and
+  `AddTransactionHandler`/`UpdateTransactionHandler` already handle the
+  transaction+link write together for the one place they currently
+  overlap). When a Feature needs this — e.g. a future "settle a group
+  transaction" flow — the mechanical answer is: the initiating Domain's
+  Handler imports the other Domain's Handler function directly and calls
+  it inline (both are plain functions over the same in-memory
+  `LedgerData`, so there's no transaction boundary to coordinate — the
+  outer `dispatch()` call still persists once, at the end).
+- **Chart data prep**: resolved as reporting-owned. `truncatePath`,
+  `labelFor`, `buildSankeyData`, and the grouped-totals math moved to
+  `src/domains/reporting/services/reportBuilder.ts`, behind the
+  `get-report-summary` Query. `PieChart.tsx`/`SankeyChart.tsx` only do
+  SVG layout math (arc angles, sankey node positions) and color
+  assignment — genuinely presentational, not business aggregation — so
+  they were left as-is.
+- **Receipt photos**: resolved as staying in Presentation. Nothing about
+  capture → crop → compress is a business rule (the crop rectangle and
+  JPEG quality are UI/format choices, not ledger logic), so
+  `PhotoPicker.tsx`/`PhotoCropDialog.tsx`/`lib/utils/image.ts` are
+  unchanged. A photo is just one more field on `AddTransactionCommand`'s/
+  `UpdateTransactionCommand`'s payload once the user attaches one.
+
+## Presentation-direct exception: pure input-shaping helpers
+
+One clarification this document didn't originally spell out, needed once
+the refactor got into specifics: a Domain Service that needs **no
+repository/state access at all** — only values a component already has
+in hand from user input (`normalizeAccountId(rawText)`) — may be imported
+by Presentation directly while it shapes a Command payload, mirroring the
+pattern's own "Presentation validates input and maps it to a Command"
+step. The moment a Service needs to read `LedgerData` (accounts,
+transactions, groups) it must go through a QueryHandler instead —
+`suggestAccountPaths` (needs the account list) and `splitEqually` (kept
+behind a Query even though its own inputs are state-free, since the
+project's existing rule explicitly names budget-splitting as business
+logic) are the concrete examples. Trivial formatting/lookups over Model
+data a component already holds (`formatAmount`, `accountName`,
+`dateBucket`, ...) are a third, simpler category — Presentation "view
+helpers" per the pattern's own typical-contents list — and live in
+`src/lib/utils/format.ts`, always directly importable.

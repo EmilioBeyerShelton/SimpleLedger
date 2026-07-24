@@ -1,7 +1,8 @@
 // Port of js/components/AccountsView.js — account list, balances, default marker.
 import { useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
-import { accountBalance, formatAmount } from '@/lib/utils/ledger';
+import { formatAmount } from '@/lib/utils/format';
+import { getAccountBalanceQuery, saveAccountCommand, deleteAccountCommand } from '@/domains/ledger';
 import { AccountForm } from '@/components/AccountForm';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,8 +12,8 @@ import { toast } from 'sonner';
 
 export default function AccountsPage() {
   const data = useLedgerStore(s => s.data)!;
-  const saveAccount = useLedgerStore(s => s.saveAccount);
-  const deleteAccount = useLedgerStore(s => s.deleteAccount);
+  const dispatch = useLedgerStore(s => s.dispatch);
+  const query = useLedgerStore(s => s.query);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -21,10 +22,16 @@ export default function AccountsPage() {
   const sorted = [...data.accounts].sort((a, b) => a.id.localeCompare(b.id));
   const editing = editingId != null ? data.accounts.find(a => a.id === editingId) : null;
 
+  function handleSave(patch: Parameters<typeof saveAccountCommand>[0]) {
+    const result = dispatch(saveAccountCommand(patch));
+    if (!result.ok) { alert(result.error); return false; }
+    return true;
+  }
+
   function handleDelete(id: string) {
     const acc = data.accounts.find(a => a.id === id);
     if (!acc) return;
-    const result = deleteAccount(id);
+    const result = dispatch(deleteAccountCommand(id));
     if (!result.ok) { alert(result.reason); return; }
     setEditingId(null);
     toast(`Deleted "${acc.title}".`);
@@ -51,7 +58,7 @@ export default function AccountsPage() {
         <div className="flex flex-col">
           {sorted.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No accounts yet.</p>}
           {sorted.map(a => {
-            const bal = accountBalance(a.id, data.transactions);
+            const bal = query(getAccountBalanceQuery(a.id));
             const isDefault = a.id === defaultId;
             return (
               <button
@@ -79,7 +86,7 @@ export default function AccountsPage() {
               accounts={data.accounts}
               initial={editing}
               isDefault={editing.id === defaultId}
-              onSave={patch => { saveAccount(patch); setEditingId(null); toast('Account saved.'); }}
+              onSave={patch => { if (handleSave(patch)) { setEditingId(null); toast('Account saved.'); } }}
               onCancel={() => setEditingId(null)}
               onDelete={() => handleDelete(editing.id)}
             />
@@ -93,7 +100,7 @@ export default function AccountsPage() {
           <AccountForm
             accounts={data.accounts}
             isDefault={false}
-            onSave={patch => { saveAccount(patch); setShowAdd(false); toast('Account added.'); }}
+            onSave={patch => { if (handleSave(patch)) { setShowAdd(false); toast('Account added.'); } }}
             onCancel={() => setShowAdd(false)}
           />
         </DialogContent>

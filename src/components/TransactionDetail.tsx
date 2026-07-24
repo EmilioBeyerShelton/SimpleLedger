@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import type { Account, Group } from '@/types/ledger';
 import type { TransactionFormInitial } from '@/components/TransactionForm';
-import { accountName, formatAmount, formatDate, groupName } from '@/lib/utils/ledger';
+import { accountName, formatAmount, formatDate, groupName } from '@/lib/utils/format';
 import { ZoomableImage } from '@/components/ZoomableImage';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';

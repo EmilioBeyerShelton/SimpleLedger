@@ -1,5 +1,5 @@
 // Port of js/components/PieChart.js — pure SVG doughnut chart + legend.
-import { formatAmount } from '@/lib/utils/ledger';
+import { formatAmount } from '@/lib/utils/format';
 
 const INNER_RATIO = 0.58;
 

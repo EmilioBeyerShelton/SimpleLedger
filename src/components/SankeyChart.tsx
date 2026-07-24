@@ -1,5 +1,5 @@
 // Port of js/components/SankeyChart.js — pure SVG sankey layout + renderer.
-import { formatAmount } from '@/lib/utils/ledger';
+import { formatAmount } from '@/lib/utils/format';
 
 const PALETTE = ['#2f5d50', '#c98a1f', '#7a4fa3', '#2f7f8f', '#a3452f', '#4f7a2f', '#a34f8a', '#5f5f5f', '#2f5da3', '#8a6b2f'];
 const RIGHT_MARGIN = 150;

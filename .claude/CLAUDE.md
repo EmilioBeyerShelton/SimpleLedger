@@ -16,10 +16,19 @@ follow when adding or changing code here.
    must be optional/backfillable so old exports still `normalize()`
    correctly — update `src/lib/persistence/normalize.ts` in the same
    change if the shape grows.
-3. **Business logic stays in `src/lib/utils/ledger.ts` and the store, not
-   in components.** Balance math, budget splitting, date bucketing — pure
-   functions, unit-testable, no React/DOM. Components call them; they
-   don't reimplement them.
+3. **Business logic stays in `src/domains/`, not in components or the
+   store.** Balance math, budget splitting, report aggregation, and the
+   to-account classifier are pure functions/Services owned by the
+   `ledger`/`budgeting`/`reporting` Domain that has them (see
+   `ARCHITECTURE_GUIDELINES.md`) — reachable from Presentation only through
+   a Command/Query dispatched via `useLedgerStore`'s `dispatch()`/`query()`,
+   never imported directly into a page or component. The one documented
+   exception: pure, state-free input-shaping helpers a component uses
+   while composing a Command payload (e.g. `normalizeAccountId`) may be
+   imported directly — see `ARCHITECTURE_GUIDELINES.md`'s note on this.
+   Trivial formatting/lookup "view helpers" (`formatAmount`, `accountName`,
+   `dateBucket`, ...) live in `src/lib/utils/format.ts` and are always fine
+   to import directly; they don't encode a business rule.
 4. **shadcn/ui components in `src/components/ui/` are vendored, not npm
    packages.** Edit them directly when you need a variant; don't wrap them
    in another abstraction layer. If you add a new shadcn primitive, follow
@@ -71,16 +80,30 @@ follow when adding or changing code here.
 
 ## Adding a feature
 
+Follow `ARCHITECTURE_GUIDELINES.md`'s Domain/Feature/UseCase shape — see
+`src/domains/ledger/features/add-transaction/` for a Command example and
+`src/domains/reporting/features/get-report-summary/` for a Query example.
+
 1. Extend `LedgerData`/`normalize()` if the data shape changes.
-2. Add the mutation to `useLedgerStore.ts` (it should call `mutate()`,
-   same as every existing mutation — don't call adapter methods directly
-   from a page).
-3. Add/update the pure logic in `lib/utils/ledger.ts` if there's math or
-   formatting involved.
+2. Pick the owning Domain (`ledger`, `budgeting`, `reporting`, `settings`
+   — or a new one, added to both this list and
+   `src/domains/index.ts`). Add a `Command`/`Query` + Handler under that
+   Domain's `features/`, using its `services/`/`rules/` for any math or
+   validation (add new ones there if the logic doesn't exist yet). Wire
+   the Handler into that Domain's `index.ts` registry and re-export the
+   Command/Query factory from there.
+3. Never add a new method to `useLedgerStore.ts` for a data mutation —
+   the store's `dispatch()`/`query()` bus is the only path from
+   Presentation into a Domain now. The store only grows new methods for
+   genuine `PersistenceAdapter` passthroughs (file linking, backup),
+   same as `connectExisting`/`downloadBackup` today.
 4. Build the UI in `pages/` or `components/`, using existing `ui/`
-   primitives before adding new ones.
-5. Update `ARCHITECTURE.md` if you changed the shape of something
-   documented there (data shape, persistence contract, routing).
+   primitives before adding new ones. Presentation calls `dispatch()`/
+   `query()` with the Command/Query factory — it doesn't reach into a
+   Domain's `services/`/`rules/`/`repository.ts` directly.
+5. Update `ARCHITECTURE.md` and/or `ARCHITECTURE_GUIDELINES.md` if you
+   changed the shape of something documented there (data shape,
+   persistence contract, routing, Domain boundaries).
 
 ## Testing before you call something done
 

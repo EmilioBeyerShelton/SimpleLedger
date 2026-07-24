@@ -2,7 +2,8 @@
 // bar, per-member totals, linked expenses.
 import { useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
-import { formatAmount, formatDate, groupMemberTotals, groupSpent, groupTransactionList } from '@/lib/utils/ledger';
+import { formatAmount, formatDate } from '@/lib/utils/format';
+import { addGroupCommand, deleteGroupCommand, getBudgetsSummaryQuery, updateGroupBudgetCommand } from '@/domains/budgeting';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { X } from 'lucide-react';
@@ -10,9 +11,9 @@ import { cn } from '@/lib/utils';
 
 export default function BudgetsPage() {
   const data = useLedgerStore(s => s.data)!;
-  const addGroup = useLedgerStore(s => s.addGroup);
-  const updateGroupBudget = useLedgerStore(s => s.updateGroupBudget);
-  const deleteGroup = useLedgerStore(s => s.deleteGroup);
+  const dispatch = useLedgerStore(s => s.dispatch);
+  const query = useLedgerStore(s => s.query);
+  const summaries = query(getBudgetsSummaryQuery());
 
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState('');
@@ -27,7 +28,7 @@ export default function BudgetsPage() {
     if (!trimmedName) return;
     if (members.length === 0) { alert('Add at least one member (comma separated).'); return; }
     const budget = budgetAmount.trim() && !Number.isNaN(Number(budgetAmount)) ? Number(budgetAmount) : null;
-    addGroup(trimmedName, members, budget);
+    dispatch(addGroupCommand(trimmedName, members, budget));
     setName('');
     setMembersText('');
     setBudgetAmount('');
@@ -40,7 +41,7 @@ export default function BudgetsPage() {
       ? `Delete this budget? It's linked to ${usageCount} expense(s) — those expenses stay, only the link is removed.`
       : 'Delete this budget?';
     if (!confirm(msg)) return;
-    deleteGroup(id);
+    dispatch(deleteGroupCommand(id));
   }
 
   return (
@@ -57,12 +58,9 @@ export default function BudgetsPage() {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
-      {data.groups.length === 0 && !showNew && <p className="py-4 text-center text-sm text-muted-foreground">No budgets yet.</p>}
+      {summaries.length === 0 && !showNew && <p className="py-4 text-center text-sm text-muted-foreground">No budgets yet.</p>}
 
-      {data.groups.map(g => {
-        const totals = groupMemberTotals(g, data.groupTransactions);
-        const spent = groupSpent(g.id, data.groupTransactions, data.transactions);
-        const groupTx = groupTransactionList(g.id, data.groupTransactions, data.transactions);
+      {summaries.map(({ group: g, totals, spent, transactions: groupTx }) => {
         const expanded = expandedId === g.id;
         const hasBudget = g.budget != null;
         const pct = hasBudget && g.budget! > 0 ? Math.min(100, (spent / g.budget!) * 100) : 0;
@@ -101,7 +99,7 @@ export default function BudgetsPage() {
                   step="0.01"
                   min="0"
                   placeholder="Set a budget…"
-                  onBlur={e => updateGroupBudget(g.id, e.target.value)}
+                  onBlur={e => dispatch(updateGroupBudgetCommand(g.id, e.target.value))}
                   onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                 />
               </div>
@@ -120,7 +118,7 @@ export default function BudgetsPage() {
               <div className="mt-3 flex flex-col gap-2 border-t pt-3">
                 {hasBudget && (
                   <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <input type="checkbox" checked readOnly onChange={() => updateGroupBudget(g.id, '')} className="h-4 w-4" />
+                    <input type="checkbox" checked readOnly onChange={() => dispatch(updateGroupBudgetCommand(g.id, ''))} className="h-4 w-4" />
                     Has a budget — uncheck to remove it
                   </label>
                 )}

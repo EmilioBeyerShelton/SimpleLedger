@@ -1,5 +1,9 @@
-// On-device "predict the recipient account from a transaction title"
-// classifier — powers the auto-suggested "to" account in TransactionForm.
+// Business Domain Service for `ledger` — on-device "predict the recipient
+// account from a transaction title" classifier, powering the auto-
+// suggested "to" account in TransactionForm. Moved verbatim from the old
+// lib/utils/classifyAccount.ts; only reachable from Presentation through
+// the suggest-to-account QueryHandler (see ../features/suggest-to-account).
+//
 // Deliberately not a neural net: a user's own transaction history is a few
 // dozen to a few hundred examples, often zero for a brand-new install, and
 // a title like "Whole Foods" recurring verbatim is exactly what a small
@@ -7,10 +11,7 @@
 // trained fresh from `transactions` on every call is instant (no
 // epochs/gradient descent, just counting), has no bundle-size or
 // per-platform runtime cost beyond plain TypeScript, and degrades
-// gracefully to "no suggestion" with little or no history — see the
-// conversation this was designed in for the fuller rationale. Pure
-// functions only, per project rule #3 — components call these, they don't
-// reimplement the math.
+// gracefully to "no suggestion" with little or no history.
 import type { Transaction } from '@/types/ledger';
 
 // Small stopword list — common filler words that appear across every
@@ -65,8 +66,14 @@ export interface TitleAccountModel {
 }
 
 // Builds the frequency tables Naive Bayes needs. Cheap enough to call on
-// every render via useMemo(transactions) — it's a single pass over the
-// transaction list, no iteration happens per-keystroke.
+// every query — a single pass over the transaction list, no iteration
+// happens per-keystroke inside this function itself. The suggest-to-account
+// QueryHandler that calls this rebuilds the model from scratch on every
+// dispatched query rather than caching it in the store (see that
+// Handler's own comment) — a deliberate "simple over fast" tradeoff at
+// this app's data scale, matching ARCHITECTURE.md's stated philosophy
+// elsewhere ("the dataset is small ... so this stays simple rather than
+// fast-but-complicated").
 export function buildTitleAccountModel(transactions: Transaction[]): TitleAccountModel {
   const wordCounts = new Map<string, Map<string, number>>();
   const accountWordTotals = new Map<string, number>();

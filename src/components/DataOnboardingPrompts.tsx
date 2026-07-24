@@ -7,15 +7,13 @@
 // component state or localStorage, so the prompts behave the same across
 // reloads and platforms — not just in this browser tab.
 import { useLedgerStore } from '@/store/useLedgerStore';
+import { loadDemoDataCommand, dismissWelcomeCommand, keepDemoDataCommand, clearDataCommand } from '@/domains/settings';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { toast } from 'sonner';
 
 export function DataOnboardingPrompts() {
   const data = useLedgerStore(s => s.data);
-  const loadDemoData = useLedgerStore(s => s.loadDemoData);
-  const dismissWelcome = useLedgerStore(s => s.dismissWelcome);
-  const keepDemoData = useLedgerStore(s => s.keepDemoData);
-  const clearData = useLedgerStore(s => s.clearData);
+  const dispatch = useLedgerStore(s => s.dispatch);
 
   if (!data) return null;
 
@@ -26,28 +24,28 @@ export function DataOnboardingPrompts() {
     <>
       <ConfirmDialog
         open={showWelcome}
-        onOpenChange={open => { if (!open) dismissWelcome(); }}
+        onOpenChange={open => { if (!open) dispatch(dismissWelcomeCommand()); }}
         title="New to SimpleLedger?"
         description="Load it up with sample accounts, expenses, and a budget group so you can see how everything works before entering your own data."
         confirmLabel="Load demo data"
         cancelLabel="Start fresh"
         confirmVariant="default"
         onConfirm={() => {
-          loadDemoData();
+          dispatch(loadDemoDataCommand());
           toast('Loaded demo data.');
         }}
       />
 
       <ConfirmDialog
         open={showDemoDecision}
-        onOpenChange={open => { if (!open) keepDemoData(); }}
+        onOpenChange={open => { if (!open) dispatch(keepDemoDataCommand()); }}
         title="Still using the demo data"
         description="You're currently viewing sample accounts and expenses. Keep exploring with them, or clear them out to start entering your own."
         confirmLabel="Delete demo data"
         cancelLabel="Keep it"
         confirmVariant="destructive"
         onConfirm={() => {
-          clearData();
+          dispatch(clearDataCommand());
           toast('Demo data cleared.');
         }}
       />

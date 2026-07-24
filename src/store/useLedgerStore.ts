@@ -1,19 +1,38 @@
-// The single source of truth for app state. Replaces the original
-// js/store.js `useStore()` hook + the mutation helpers that lived in
-// js/app.js — both are folded into one Zustand store so every
-// page/component can select just the slice it needs instead of drilling
-// props through a tree.
+// The single source of truth for app state, and the boundary between the
+// Presentation layer and the Business Domain (`src/domains/`) — see
+// ARCHITECTURE_GUIDELINES.md. Replaces the original js/store.js
+// `useStore()` hook + the mutation helpers that lived in js/app.js, both
+// folded into one Zustand store so every page/component can select just
+// the slice it needs instead of drilling props through a tree.
 //
-// Persistence is delegated entirely to a PersistenceAdapter (web /
-// Capacitor / Electron — see src/lib/persistence). This store doesn't know
-// or care which platform it's running on.
+// Per ARCHITECTURE_GUIDELINES.md ("What changes in the store"), this file
+// no longer contains business logic itself. `dispatch()`/`query()` are a
+// small command/query bus: Presentation builds a Command or Query object
+// (via a factory re-exported from `@/domains/<domain>`) and hands it here;
+// this store looks up the matching CommandHandler/QueryHandler in the
+// registry aggregated at `src/domains/index.ts` and calls it. This store's
+// only remaining jobs are: hold the current `LedgerData` + `fileStatus`,
+// route dispatched Commands/Queries to the right Domain Handler, and
+// persist the result — never decide *what* a mutation should do.
+//
+// The file-linking/backup/init methods below (`connectExisting`,
+// `connectNew`, `reconnect`, `disconnect`, `downloadBackup`,
+// `uploadBackup`, `init`) are the one deliberate exception (see
+// ARCHITECTURE_GUIDELINES.md's adaptation note #4 is about network zones;
+// this is closer to note #2): they're direct Infrastructure passthroughs
+// to the `PersistenceAdapter` port (rule #1 in .claude/CLAUDE.md), not
+// Business Domain UseCases — there's no business rule in "open a file
+// picker" or "read a linked file's bytes", so wrapping them in a Command
+// would just be ceremony around what the source pattern's own Presentation
+// layer already allows: calling Infrastructure directly for parts of the
+// app that have no Business Domain content.
 import { create } from 'zustand';
-import type { LedgerData, TransactionFormPayload, AccountFormPayload } from '@/types/ledger';
-import { nextId } from '@/lib/utils/ledger';
+import type { LedgerData } from '@/types/ledger';
+import type { Command, Query } from '@/domains/shared/cqrs';
+import { commandHandlers, queryHandlers } from '@/domains';
 import { getPersistenceAdapter } from '@/lib/persistence';
 import type { PersistenceAdapter, FileLinkStatus } from '@/lib/persistence/types';
 import { normalize, defaultData } from '@/lib/persistence/normalize';
-import { generateDemoData } from '@/lib/utils/demoData';
 
 interface LedgerState {
   data: LedgerData | null;
@@ -23,26 +42,18 @@ interface LedgerState {
 
   init: () => Promise<void>;
 
-  // Central mutation entry point — mirrors store.js's `update()`.
+  // Central mutation entry point — mirrors store.js's `update()`. Only
+  // ever called from `dispatch()` below and from the adapter-passthrough
+  // methods at the bottom of this file, never from Presentation directly.
   mutate: (updater: (prev: LedgerData) => LedgerData) => void;
 
-  addTransaction: (payload: TransactionFormPayload) => void;
-  updateTransaction: (id: number, payload: TransactionFormPayload) => void;
-  deleteTransaction: (id: number) => void;
-
-  saveAccount: (payload: AccountFormPayload) => void;
-  deleteAccount: (id: string) => { ok: boolean; reason?: string };
-
-  addGroup: (name: string, members: string[], budget: number | null) => void;
-  updateGroupBudget: (id: number, raw: string) => void;
-  deleteGroup: (id: number) => void;
-
-  setDefaultAccount: (id: string | null) => void;
-
-  loadDemoData: () => void;
-  clearData: () => void;
-  dismissWelcome: () => void;
-  keepDemoData: () => void;
+  /** Routes a Command to its Domain's CommandHandler (see
+   * `src/domains/index.ts`), persists the Handler's returned `LedgerData`
+   * if it actually changed, and returns the Handler's `Result`. */
+  dispatch: <R>(command: Command<R>) => R;
+  /** Routes a Query to its Domain's QueryHandler and returns its
+   * `QueryResult`. Read-only — never touches `mutate()`. */
+  query: <R>(query: Query<R>) => R;
 
   connectExisting: () => Promise<void>;
   connectNew: () => Promise<void>;
@@ -95,125 +106,31 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     });
   },
 
-  addTransaction: payload => {
-    const { groupId, splits, ...txFields } = payload;
-    get().mutate(d => {
-      const newId = nextId(d.transactions);
-      const transactions = [...d.transactions, { ...txFields, id: newId }];
-      const groupTransactions = groupId
-        ? [...d.groupTransactions, { id: nextId(d.groupTransactions), groupId, transactionId: newId, splits: splits || [] }]
-        : d.groupTransactions;
-      return { ...d, transactions, groupTransactions };
-    });
-  },
-
-  updateTransaction: (id, payload) => {
-    const { groupId, splits, ...txFields } = payload;
-    get().mutate(d => {
-      const transactions = d.transactions.map(t => (t.id === id ? { ...t, ...txFields } : t));
-      const remaining = d.groupTransactions.filter(gt => gt.transactionId !== id);
-      const groupTransactions = groupId
-        ? [...remaining, { id: nextId(remaining), groupId, transactionId: id, splits: splits || [] }]
-        : remaining;
-      return { ...d, transactions, groupTransactions };
-    });
-  },
-
-  deleteTransaction: id => {
-    get().mutate(d => ({
-      ...d,
-      transactions: d.transactions.filter(t => t.id !== id),
-      groupTransactions: d.groupTransactions.filter(gt => gt.transactionId !== id)
-    }));
-  },
-
-  saveAccount: ({ title, id, oldId, makeDefault }) => {
-    get().mutate(d => {
-      const nextAccounts = oldId
-        ? d.accounts.map(a => (a.id === oldId ? { id, title } : a))
-        : [...d.accounts, { id, title }];
-
-      const nextTransactions =
-        oldId && oldId !== id
-          ? d.transactions.map(t => ({
-              ...t,
-              from: t.from === oldId ? id : t.from,
-              to: t.to === oldId ? id : t.to
-            }))
-          : d.transactions;
-
-      let nextDefaultId = d.settings.defaultAccountId;
-      if (makeDefault) {
-        nextDefaultId = id;
-      } else if (oldId && nextDefaultId === oldId) {
-        nextDefaultId = null;
-      }
-
-      return {
-        ...d,
-        accounts: nextAccounts,
-        transactions: nextTransactions,
-        settings: { ...d.settings, defaultAccountId: nextDefaultId }
-      };
-    });
-  },
-
-  deleteAccount: id => {
+  dispatch: command => {
     const { data } = get();
-    if (!data) return { ok: false };
-    const inUse = data.transactions.some(t => t.from === id || t.to === id);
-    if (inUse) return { ok: false, reason: 'This account is used by one or more expenses — reassign or delete those first.' };
-    get().mutate(d => ({
-      ...d,
-      accounts: d.accounts.filter(a => a.id !== id),
-      settings: { ...d.settings, defaultAccountId: d.settings.defaultAccountId === id ? null : d.settings.defaultAccountId }
-    }));
-    return { ok: true };
+    if (!data) throw new Error('useLedgerStore.dispatch: called before init() resolved.');
+    const handler = commandHandlers[command.type];
+    if (!handler) throw new Error(`useLedgerStore.dispatch: no CommandHandler registered for "${command.type}".`);
+    const { data: nextData, result } = handler(data, command);
+    // Reference equality, not a deep diff — every Handler that rejects a
+    // Command returns the exact `data` it was given (see CommandOutcome's
+    // comment in src/domains/shared/cqrs.ts) rather than a clone, so this
+    // is how a rejected Command (e.g. deleting an in-use account) skips
+    // persisting/re-rendering, mirroring the pre-refactor `deleteAccount`.
+    if (nextData !== data) get().mutate(() => nextData);
+    // The registry is intentionally untyped internally (Record<string,
+    // CommandHandler<any>>) — see cqrs.ts's header comment on the R
+    // phantom type. This `any` cast is the one place that "type safety at
+    // the edges, loose typing in the bus itself" tradeoff becomes visible.
+    return result as any;
   },
 
-  addGroup: (name, members, budget) => {
-    get().mutate(d => ({
-      ...d,
-      groups: [...d.groups, { id: nextId(d.groups), name, members, budget }]
-    }));
-  },
-
-  updateGroupBudget: (id, raw) => {
-    const budget = raw.trim() && !Number.isNaN(Number(raw)) ? Number(raw) : null;
-    get().mutate(d => ({
-      ...d,
-      groups: d.groups.map(g => (g.id === id ? { ...g, budget } : g))
-    }));
-  },
-
-  deleteGroup: id => {
-    get().mutate(d => ({
-      ...d,
-      groups: d.groups.filter(g => g.id !== id),
-      groupTransactions: d.groupTransactions.filter(gt => gt.groupId !== id)
-    }));
-  },
-
-  setDefaultAccount: id => {
-    get().mutate(d => ({ ...d, settings: { ...d.settings, defaultAccountId: id } }));
-  },
-
-  loadDemoData: () => {
-    get().mutate(() => normalize(generateDemoData()));
-  },
-
-  clearData: () => {
-    // Reset to defaults, but a reset shouldn't resurface the first-visit
-    // welcome prompt for a user who's already seen it.
-    get().mutate(d => ({ ...defaultData(), settings: { ...defaultData().settings, hasSeenWelcome: d.settings.hasSeenWelcome ?? false } }));
-  },
-
-  dismissWelcome: () => {
-    get().mutate(d => ({ ...d, settings: { ...d.settings, hasSeenWelcome: true } }));
-  },
-
-  keepDemoData: () => {
-    get().mutate(d => ({ ...d, settings: { ...d.settings, isDemoData: false } }));
+  query: q => {
+    const { data } = get();
+    if (!data) throw new Error('useLedgerStore.query: called before init() resolved.');
+    const handler = queryHandlers[q.type];
+    if (!handler) throw new Error(`useLedgerStore.query: no QueryHandler registered for "${q.type}".`);
+    return handler(data, q) as any;
   },
 
   connectExisting: async () => {

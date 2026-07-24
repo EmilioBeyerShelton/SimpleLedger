@@ -2,7 +2,9 @@
 // accounts list's edit dialog.
 import { useMemo, useState } from 'react';
 import type { Account, AccountFormPayload } from '@/types/ledger';
-import { normalizeAccountId, suggestAccountPaths } from '@/lib/utils/ledger';
+import { normalizeAccountId } from '@/domains/ledger';
+import { suggestAccountPathQuery } from '@/domains/ledger';
+import { useLedgerStore } from '@/store/useLedgerStore';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -30,11 +32,14 @@ export function AccountForm({ accounts, initial, initialTitle, isDefault, onSave
   const [makeDefault, setMakeDefault] = useState(!!isDefault);
   const [error, setError] = useState('');
   const [pathOpen, setPathOpen] = useState(false);
+  const query = useLedgerStore(s => s.query);
 
-  // Depth-scoped path suggestions (see suggestAccountPaths' own comment) —
-  // recomputed as the user types, so the list always matches only the
-  // segment currently being typed.
-  const pathSuggestions = useMemo(() => suggestAccountPaths(accounts, idText), [accounts, idText]);
+  // Depth-scoped path suggestions (see the ledger Domain's accountPath
+  // service for the algorithm) — recomputed as the user types, so the
+  // list always matches only the segment currently being typed. Routed
+  // through the suggest-account-path Query since it needs the live
+  // account list (Domain state), unlike normalizeAccountId below.
+  const pathSuggestions = useMemo(() => query(suggestAccountPathQuery(idText)), [query, idText]);
 
   function selectPathSuggestion(path: string) {
     setIdText(path);

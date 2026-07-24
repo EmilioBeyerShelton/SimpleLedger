@@ -1,8 +1,12 @@
-// Generates a realistic-looking LedgerData tree for trying the app out —
-// wired up from Settings ("Load demo data"). Pure function, no React/DOM,
-// per the project rule that business/data logic stays out of components.
-// Dates are generated relative to "today" so the demo always looks current
-// regardless of when it's loaded.
+// Data Domain test/demo fixture (see ARCHITECTURE_GUIDELINES.md, layer 3's
+// typical contents — "entities, generic CRUD repositories, enums,
+// exceptions, schema migrations, test fixtures"). Generates a realistic
+// LedgerData tree for trying the app out, wired up from Settings ("Load
+// demo data") via the settings Domain's load-demo-data UseCase. Pure
+// function, no React/DOM. Moved verbatim from the old
+// lib/utils/demoData.ts — only this file's location and header comment
+// changed; it was already a data fixture, not business logic, before this
+// refactor.
 import type { LedgerData, Transaction, Group, GroupTransaction } from '@/types/ledger';
 
 function daysAgoStr(days: number): string {
