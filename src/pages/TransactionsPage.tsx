@@ -1,14 +1,15 @@
 // Port of js/components/HistoryView.js — the "Transactions" tab: search,
-// filters, date-grouped list, and add/edit dialogs.
+// filters, and the date-grouped list. The add/detail/edit dialogs
+// themselves live in AddTransactionDialog.tsx / TransactionDetailDialog.tsx
+// — this page just tracks which one (if any) is open.
 import { useMemo, useState } from 'react';
 import { useLedgerStore } from '@/store/useLedgerStore';
 import { accountName, dayGroupLabel, formatAmount, groupName } from '@/lib/utils/format';
 import { getAssetAccountChips, getSignedAmount } from '@/domains/ledger';
 import { cn } from '@/lib/utils';
 import { AccountPicker } from '@/components/AccountPicker';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { TransactionDetail } from '@/components/TransactionDetail';
-import { TransactionForm, type TransactionFormInitial } from '@/components/TransactionForm';
+import { AddTransactionDialog } from '@/components/AddTransactionDialog';
+import { TransactionDetailDialog } from '@/components/TransactionDetailDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -21,7 +22,6 @@ import {
   SelectValue
 } from '@/components/ui/select';
 import { Filter, Plus } from 'lucide-react';
-import { toast } from 'sonner';
 import type { Transaction } from '@/types/ledger';
 
 // One group per calendar day — rendered as its own bordered card with the
@@ -34,23 +34,14 @@ interface TxGroup {
 
 export default function TransactionsPage() {
   const data = useLedgerStore(s => s.data)!;
-  const addTransaction = useLedgerStore(s => s.addTransaction);
-  const updateTransaction = useLedgerStore(s => s.updateTransaction);
-  const deleteTransaction = useLedgerStore(s => s.deleteTransaction);
   const recordAccountChipSelection = useLedgerStore(s => s.recordAccountChipSelection);
 
+  // Which transaction's detail/edit dialog is open — see
+  // TransactionDetailDialog.tsx, which owns everything else about that flow
+  // (view/edit toggle, delete confirmation, the Commands it needs).
   const [editingId, setEditingId] = useState<number | null>(null);
-  // Tapping a row opens the dialog in read-only detail mode (TransactionDetail);
-  // its "Edit" button flips this to true, swapping in TransactionForm without
-  // closing/reopening the dialog. Reset alongside editingId whenever the
-  // dialog closes so it always reopens in detail mode for the next row.
-  const [isEditingTx, setIsEditingTx] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<{
-    id: number;
-    title: string;
-  } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -171,16 +162,6 @@ export default function TransactionsPage() {
     setFilterGroupId('');
   }
 
-  const editing = editingId != null ? data.transactions.find(t => t.id === editingId) : null;
-  const editingLink = editing ? linkByTxId.get(editing.id) : null;
-  const editingInitial: TransactionFormInitial | null = editing
-    ? {
-        ...editing,
-        groupId: editingLink ? editingLink.groupId : null,
-        splits: editingLink ? editingLink.splits : null
-      }
-    : null;
-
   return (
     // `h-full` + `min-h-0`: fills exactly the height App.tsx's `<main>`
     // gives this page (see App.tsx's comment on its Outlet wrapper), and
@@ -273,10 +254,7 @@ export default function TransactionsPage() {
                     <button
                       key={t.id}
                       className="flex w-full items-center justify-between gap-3 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50"
-                      onClick={() => {
-                        setEditingId(t.id);
-                        setIsEditingTx(false);
-                      }}
+                      onClick={() => setEditingId(t.id)}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{t.title}</div>
@@ -323,101 +301,24 @@ export default function TransactionsPage() {
         <Plus className="h-6 w-6" />
       </Button>
 
-      {/* onOpenAutoFocus is suppressed here (but not on the "Add expense"
-          dialog below): the dialog opens straight into the read-only detail
-          view, so there's nothing to focus/auto-select — and switching to
-          TransactionForm afterward (via "Edit") doesn't remount the dialog,
-          so this only ever matters once, at the initial open. */}
-      <Dialog
-        open={!!editing}
-        onOpenChange={open => {
-          if (!open) {
-            setEditingId(null);
-            setIsEditingTx(false);
-          }
-        }}
-      >
-        <DialogContent onOpenAutoFocus={e => e.preventDefault()}>
-          <DialogHeader>
-            <DialogTitle>
-              {isEditingTx ? 'Edit expense' : editingInitial?.title || 'Expense details'}
-            </DialogTitle>
-          </DialogHeader>
-          {editingInitial && !isEditingTx && (
-            <TransactionDetail
-              transaction={editingInitial}
-              accounts={data.accounts}
-              groups={data.groups}
-              settings={data.settings}
-              onEdit={() => setIsEditingTx(true)}
-              onClose={() => {
-                setEditingId(null);
-                setIsEditingTx(false);
-              }}
-            />
-          )}
-          {editingInitial && isEditingTx && (
-            <TransactionForm
-              accounts={data.accounts}
-              groups={data.groups}
-              transactions={data.transactions}
-              initial={editingInitial}
-              onSave={patch => {
-                updateTransaction({ id: editingInitial.id, payload: patch });
-                setIsEditingTx(false);
-                toast('Expense updated.');
-              }}
-              onCancel={() => setIsEditingTx(false)}
-              onDelete={() => {
-                // Deliberately don't close the edit dialog here — Radix
-                // Dialogs nest cleanly (each has its own portal + focus/
-                // escape layer), so the confirm dialog just stacks on top
-                // of it. Canceling the confirm leaves the edit dialog open
-                // underneath; confirming closes both together below.
-                setPendingDelete({
-                  id: editingInitial.id,
-                  title: editingInitial.title
-                });
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmDialog
-        open={!!pendingDelete}
-        onOpenChange={open => !open && setPendingDelete(null)}
-        title={pendingDelete ? `Delete "${pendingDelete.title}"?` : 'Delete expense?'}
-        description="This cannot be undone."
-        confirmLabel="Delete"
-        onConfirm={() => {
-          if (!pendingDelete) return;
-          deleteTransaction(pendingDelete.id);
-          setEditingId(null);
-          setIsEditingTx(false);
-          toast('Expense deleted.');
-        }}
+      <TransactionDetailDialog
+        transactionId={editingId}
+        accounts={data.accounts}
+        groups={data.groups}
+        groupTransactions={data.groupTransactions}
+        settings={data.settings}
+        transactions={data.transactions}
+        onClose={() => setEditingId(null)}
       />
 
-      <Dialog open={showAdd} onOpenChange={setShowAdd}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add expense</DialogTitle>
-          </DialogHeader>
-          <TransactionForm
-            accounts={data.accounts}
-            groups={data.groups}
-            settings={data.settings}
-            transactions={data.transactions}
-            onSave={tx => {
-              addTransaction(tx);
-              setShowAdd(false);
-              toast('Expense added.');
-            }}
-            onCancel={() => setShowAdd(false)}
-          />
-        </DialogContent>
-      </Dialog>
+      <AddTransactionDialog
+        open={showAdd}
+        onOpenChange={setShowAdd}
+        accounts={data.accounts}
+        groups={data.groups}
+        settings={data.settings}
+        transactions={data.transactions}
+      />
 
       <Dialog open={showFilter} onOpenChange={setShowFilter}>
         <DialogContent>

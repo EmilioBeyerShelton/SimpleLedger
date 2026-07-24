@@ -1,6 +1,6 @@
 // Port of js/components/ExpenseForm.js (renamed from this project's own
-// earlier ExpenseForm.tsx) — the add/edit transaction form, shared by the
-// Transactions page's "Add" dialog and its row-edit dialog.
+// earlier ExpenseForm.tsx) — the add/edit transaction form, shared by
+// AddTransactionDialog.tsx and TransactionDetailDialog.tsx's edit mode.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Account,
@@ -29,8 +29,8 @@ import {
   SelectValue
 } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Calendar } from 'lucide-react';
 import { toast } from 'sonner';
+import { Calendar } from 'lucide-react';
 
 const FALLBACK_FROM_ID = 'assets.bank_accounts.checkings';
 
@@ -302,15 +302,11 @@ export function TransactionForm({
     // nested inside this one, submitting it would also bubble up and fire
     // this form's onSubmit, incorrectly saving the transaction too.
     <>
-      <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-        {/* Date reads like a heading, not a form field: subtle text (not an
-          input box) with a calendar icon, but it's still the real date
-          <input> underneath — clicking it opens the native date picker via
-          openDatePicker() rather than requiring a visible bordered field. */}
+      <form className="flex flex-col gap-2" onSubmit={handleSubmit}>
         <button
           type="button"
           onClick={openDatePicker}
-          className="-mb-1 flex w-fit items-center gap-1.5 self-center text-sm text-muted-foreground transition-colors hover:text-foreground"
+          className="my-2 flex w-fit items-center gap-1.5 self-center text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <Calendar className="h-4 w-4" />
           {formatDate(date) || 'Set date'}

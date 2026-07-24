@@ -1,7 +1,7 @@
 // Read-only detail view shown when a transaction row is tapped, before the
 // user opts into editing it. Lives inside the same Dialog as TransactionForm
-// (see TransactionsPage.tsx) — clicking "Edit" swaps this out for the form
-// without closing the dialog; "Close" dismisses it.
+// (see TransactionDetailDialog.tsx) — clicking "Edit" swaps this out for the
+// form without closing the dialog; "Close" dismisses it.
 import { useState } from 'react';
 import type { Account, Group, Settings } from '@/types/ledger';
 import type { TransactionFormInitial } from '@/components/TransactionForm';
@@ -11,7 +11,7 @@ import { ZoomableImage } from '@/components/ZoomableImage';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Calendar } from 'lucide-react';
+import { ArrowRight, Calendar, MoveRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface TransactionDetailProps {
@@ -37,14 +37,12 @@ export function TransactionDetail({
   const signed = getSignedAmount({ transaction, baseAssetAccountId: settings.baseAssetAccountId });
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2">
       <div className="flex w-fit items-center gap-1.5 self-center text-sm text-muted-foreground">
-        <Calendar className="h-4 w-4" />
         {formatDate(transaction.date)}
       </div>
 
       <div className="flex flex-col items-center gap-1 text-center">
-        <div className="text-lg font-semibold">{transaction.title}</div>
         <div
           className={cn(
             'text-2xl font-semibold tabular-nums',
@@ -55,14 +53,15 @@ export function TransactionDetail({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 text-sm">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-muted-foreground">From</span>
+      <div className="flex flex-row justify-center gap-3 text-sm">
+        <div className="flex flex-1 flex-col items-end justify-end">
           <span>{accountName(accounts, transaction.from)}</span>
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-muted-foreground">To</span>
-          <span>{accountName(accounts, transaction.to)}</span>
+        <div className="flex items-center justify-center">
+          <MoveRight size={20} />
+        </div>
+        <div className="flex flex-1 flex-col items-start justify-start">
+          <span className="">{accountName(accounts, transaction.to)}</span>
         </div>
       </div>
 
