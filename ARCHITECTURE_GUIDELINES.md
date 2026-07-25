@@ -73,21 +73,34 @@ domain-specific validators and exceptions.
 `src/lib/db/` — unchanged by this refactor. Deliberately "dumb": no
 business logic, only data shape and access.
 
-- `schema.ts` — SQLite DDL (entities' storage shape).
-- `mapping.ts` — `LedgerData` ⇄ flat SQL row transforms.
-- `ledgerRepository.ts` — `createSchema()` / `readLedgerData()` /
-  `writeLedgerData()` against a `SqlExecutor`. This is the **generic**
+- `drizzleSchema.ts` — the entities' storage shape, as a Drizzle
+  `sqliteTable` schema (DDL is generated from this via `drizzle-kit`, not
+  hand-written — see `./drizzle/`).
+- `mapping.ts` — `LedgerData` ⇄ Drizzle row transforms.
+- `drizzleExecutor.ts` — turns any `SqlExecutor` into a real `drizzle-orm`
+  query-builder instance.
+- `diff.ts` — generic previous-vs-next row diffing, used for incremental
+  writes.
+- `ledgerRepository.ts` — `readLedgerData()` / `writeLedgerData()` against
+  a `SqlExecutor`, via Drizzle's query builder. This is the **generic**
   repository the source pattern describes — it deals in the whole
   persisted tree, not per-Domain queries (see the adaptation note on
   repositories below).
+- `migrations/` — `runMigrations()` (platform-agnostic) plus one loader
+  per platform family (Vite-bundled for web/iOS, filesystem-based for
+  Electron).
 - `types.ts` — the `SqlExecutor` contract.
 - `fixtures/demoData.ts` — the sample dataset "Load demo data" installs;
   a data fixture per the source pattern's own typical-contents list, not
   business logic.
 
-Existing project rule (`.claude/CLAUDE.md` #8, #9, #10) still applies
-unchanged: no raw SQL outside this folder + the adapters + `main.cjs`;
-`main.cjs`'s copy stays hand-synced; writes stay full-replace.
+Existing project rule (`.claude/CLAUDE.md` #8, #9, #10) still applies in
+spirit, updated for Drizzle: no hand-written SQL outside this folder;
+schema changes go through `drizzle-kit generate`, never a hand-edited
+migration; `electron/main.cjs` shares this folder's logic via a build
+step (`electron/generated/db.cjs`) rather than a hand-duplicated copy now;
+writes are incremental when a `previous` `LedgerData` is available, full-
+replace otherwise.
 
 ### 4. Infrastructure
 

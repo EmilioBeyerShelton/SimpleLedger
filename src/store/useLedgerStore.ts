@@ -113,11 +113,11 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
     },
 
     mutate: updater => {
-      const { data, adapter } = get();
-      if (!data) return;
-      const next = updater(data);
+      const { data: previous, adapter } = get();
+      if (!previous) return;
+      const next = updater(previous);
       set({ data: next });
-      adapter?.persistLocal(next);
+      adapter?.persistLocal(next, previous);
       adapter?.writeLinkedFile(next).then(status => {
         if (status) set({ fileStatus: status });
       });

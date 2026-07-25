@@ -56,26 +56,49 @@ follow when adding or changing code here.
    When you touch a file that says "Port of js/components/X.js", keep that
    provenance comment accurate, or remove it once the code has diverged
    enough that the comparison is no longer useful — don't leave it stale.
-8. **No raw SQL outside `src/lib/db/`, `main.cjs`'s SQLite section, and the
-   two adapters that drive a `SqlExecutor` (`web.ts`, `capacitor.ts`).**
-   Schema and row-mapping changes go in `src/lib/db/schema.ts` +
-   `mapping.ts`, which `ledgerRepository.ts` composes into
-   `readLedgerData()`/`writeLedgerData()` — adapters and pages call those,
-   they don't write `SELECT`/`INSERT` themselves.
-9. **`electron/main.cjs`'s schema/mapping block is a hand-duplicated copy
-   of `src/lib/db/schema.ts` + `mapping.ts`, not a bug.** It has to be:
-   `main.cjs` runs in the Node main process, outside Vite's module graph,
-   and can't `import` TypeScript. Both copies are marked "KEEP IN SYNC" —
-   changing the table/column shape in one without the other will silently
-   desync macOS from web/iOS. Change both in the same commit.
-10. **Writes to SQLite are full-replace (wipe + reinsert in one
-    transaction), not incremental.** Don't add per-field `UPDATE`
-    statements for individual mutations — `useLedgerStore.ts`'s `mutate()`
-    already recomputes the whole `LedgerData` tree per action, and
-    `writeLedgerData()` is built around consuming that whole tree. If a
-    future feature needs incremental writes for performance, that's a
-    `ledgerRepository.ts` change, not something to bolt onto individual
-    adapters.
+8. **No hand-written SQL strings outside `src/lib/db/`.** Schema lives in
+   `src/lib/db/drizzleSchema.ts` (a Drizzle `sqliteTable` schema — the
+   single source of truth for web, iOS, *and* macOS); reads/writes go
+   through `drizzle-orm`'s query builder in `ledgerRepository.ts`
+   (`readLedgerData()`/`writeLedgerData()`), not raw `SELECT`/`INSERT`
+   strings. Adapters (`web.ts`, `capacitor.ts`, `electron/main.cjs`) only
+   ever hand `ledgerRepository.ts` a `SqlExecutor` (or, for Electron, a
+   `makeSyncExecutor`-wrapped `better-sqlite3` connection) — they never
+   write SQL themselves.
+9. **Schema changes go through `drizzle-kit generate`, never a
+   hand-edited `CREATE TABLE`/`ALTER TABLE`.** Change
+   `src/lib/db/drizzleSchema.ts`, then run `npx drizzle-kit generate` to
+   produce a new versioned file under `./drizzle/` — don't hand-edit
+   anything already generated there. Every platform applies pending
+   migrations at startup via `runMigrations()`
+   (`src/lib/db/migrations/runner.ts`), which also handles bootstrapping
+   installs that predate the migration system (see that file's own
+   comment) — there's no more "add a best-effort `ALTER TABLE` and
+   swallow the error" pattern to replicate.
+   `electron/main.cjs` shares this exact logic (plus
+   `ledgerRepository.ts`'s read/write functions) via
+   `electron/generated/db.cjs`, an esbuild bundle of
+   `src/lib/db/migrations/electronEntry.ts` produced by
+   `npm run build:electron-db` (wired into `electron:dev`/
+   `electron:preview`/`electron:build` already — you don't need to run it
+   by hand in normal development, but do re-run it, or one of those
+   scripts, before testing an Electron build after touching
+   `src/lib/db/**`). `electron/generated/` is build output, gitignored —
+   never hand-edit or commit it.
+10. **Local-store writes are incremental by default, full-replace when
+    there's no meaningful "previous."** `writeLedgerData(exec, data,
+    previous)` diffs each table against `previous` and only
+    `INSERT`/`UPDATE`/`DELETE`s the rows that actually changed (see
+    `src/lib/db/diff.ts` + `ledgerRepository.ts`) — `useLedgerStore.ts`'s
+    `mutate()` always has the in-memory `previous` state on hand and
+    passes it through `PersistenceAdapter.persistLocal(data, previous)`.
+    Omitting `previous` (linked-file mirrors, manual backup/restore,
+    connecting to a different database — anywhere the *entire* dataset is
+    being replaced, not edited) falls back to the old wipe-then-reinsert
+    strategy, which is still correct there. Commands themselves are
+    unaffected by any of this — they still just compute the next whole
+    `LedgerData` tree and call `repo.setData(next)`; the diffing happens
+    entirely inside the Data Domain, not in `src/domains/`.
 11. **Manual backup/restore (`downloadBackup`/`uploadBackup`) produces and
     consumes raw `.sqlite3` files, on every platform, matching the
     live/linked stores.** Don't make backups go back to JSON. `uploadBackup()`
@@ -133,9 +156,13 @@ Follow `ARCHITECTURE_GUIDELINES.md`'s Domain/Feature shape — see
   implementations, not just web (which is what you're likely running
   locally). The macOS/iOS ones can't be smoke-tested without an Xcode/
   Electron build, so read them carefully instead.
-- If you touched `src/lib/db/schema.ts` or `mapping.ts`, check that
-  `electron/main.cjs`'s duplicated copy still matches (rule 9) — `tsc`
-  can't catch a desync between a `.ts` file and a `.cjs` file for you.
+- If you touched `src/lib/db/drizzleSchema.ts`, run `npx drizzle-kit
+  generate` to produce the migration before calling the change done —
+  `tsc` won't catch a schema change that never got a migration.
+- If you touched anything under `src/lib/db/` or `src/lib/db/migrations/`,
+  re-run `npm run build:electron-db` (or just `npm run electron:preview`,
+  which does it for you) before trusting an Electron test — `tsc` doesn't
+  know `electron/generated/db.cjs` exists and won't tell you it's stale.
 
 ## Commit hygiene
 

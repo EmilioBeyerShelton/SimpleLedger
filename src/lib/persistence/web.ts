@@ -20,7 +20,9 @@
 // revisiting.
 import type { PersistenceAdapter, LoadResult, FileLinkStatus } from './types';
 import type { SqlExecutor } from '@/lib/db/types';
-import { createSchema, readLedgerData, writeLedgerData } from '@/lib/db/ledgerRepository';
+import { readLedgerData, writeLedgerData } from '@/lib/db/ledgerRepository';
+import { runMigrations } from '@/lib/db/migrations/runner';
+import { loadBundledMigrations } from '@/lib/db/migrations/loadMigrations';
 import { normalize, defaultData } from './normalize';
 import type { LedgerData } from '@/types/ledger';
 
@@ -177,7 +179,7 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
     this.client = new SqliteWorkerClient();
     this.exec = makeExecutor(this.client);
     await this.client.init();
-    await createSchema(this.exec);
+    await runMigrations(this.exec, loadBundledMigrations());
   }
 
   /** Replace the OPFS database's contents with raw .sqlite3 `bytes`, then reopen it. */
@@ -189,8 +191,8 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
     return this.client.exportBytes();
   }
 
-  async persistLocal(data: LedgerData): Promise<void> {
-    await writeLedgerData(this.exec, data);
+  async persistLocal(data: LedgerData, previous?: LedgerData): Promise<void> {
+    await writeLedgerData(this.exec, data, previous);
   }
 
   async writeLinkedFile(data: LedgerData): Promise<FileLinkStatus | null> {

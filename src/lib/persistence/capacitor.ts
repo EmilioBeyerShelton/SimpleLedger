@@ -24,8 +24,9 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { PersistenceAdapter, LoadResult, FileLinkStatus } from './types';
 import type { SqlExecutor } from '@/lib/db/types';
-import { createSchema, readLedgerData, writeLedgerData } from '@/lib/db/ledgerRepository';
-import { CREATE_TABLE_STATEMENTS } from '@/lib/db/schema';
+import { readLedgerData, writeLedgerData } from '@/lib/db/ledgerRepository';
+import { runMigrations } from '@/lib/db/migrations/runner';
+import { loadBundledMigrations } from '@/lib/db/migrations/loadMigrations';
 import { normalize, defaultData } from './normalize';
 import type { LedgerData } from '@/types/ledger';
 
@@ -102,13 +103,11 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
       : await this.sqlite.createConnection(DB_NAME, false, 'no-encryption', 1, false);
     await this.db.open();
     this.exec = makeExecutor(this.db);
-    // execute() (unlike run()) accepts a batch of `;`-terminated statements
-    // in one call, which is all createSchema needs it for.
-    await this.db.execute(CREATE_TABLE_STATEMENTS.map(s => s + ';').join('\n'));
+    await runMigrations(this.exec, loadBundledMigrations());
   }
 
-  async persistLocal(data: LedgerData): Promise<void> {
-    await writeLedgerData(this.exec, data);
+  async persistLocal(data: LedgerData, previous?: LedgerData): Promise<void> {
+    await writeLedgerData(this.exec, data, previous);
   }
 
   async writeLinkedFile(data: LedgerData): Promise<FileLinkStatus | null> {

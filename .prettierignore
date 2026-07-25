@@ -9,8 +9,10 @@ package-lock.json
 # formatter would reflow it to printWidth and lose that.
 *.md
 
-# electron/main.cjs hand-duplicates src/lib/db/schema.ts + mapping.ts and
-# is intentionally kept byte-close to those files for easy diffing (see
-# .claude/CLAUDE.md rule #9) — leave both untouched by the formatter so a
-# "KEEP IN SYNC" diff isn't obscured by incidental reformatting.
+# electron/main.cjs is a plain-CJS Node entry point outside Vite's module
+# graph — left out of Prettier's scope like the rest of electron/ isn't,
+# simply so its formatting doesn't drift from the rest of the file on a
+# partial edit. (It used to also hand-duplicate src/lib/db/schema.ts +
+# mapping.ts and needed to stay byte-close for diffing that; it no longer
+# does — see .claude/CLAUDE.md rules #8-#10 and electron/generated/db.cjs.)
 electron/main.cjs

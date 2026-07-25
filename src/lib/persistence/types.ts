@@ -45,8 +45,15 @@ export interface PersistenceAdapter {
   loadInitial(): Promise<LoadResult>;
 
   /** Persist to the always-on local store (localStorage / Preferences /
-   * the app-support JSON file) — called on every mutation. */
-  persistLocal(data: LedgerData): Promise<void>;
+   * the app-support JSON file) — called on every mutation. `previous` is
+   * the in-memory LedgerData this mutation started from, when known
+   * (useLedgerStore's mutate() always has it); adapters use it to write
+   * only what actually changed instead of replacing every row every time
+   * — see ledgerRepository.ts's writeLedgerData(). Omit it when there's
+   * no meaningful "previous" (e.g. right after loading/restoring an
+   * entirely different dataset), which correctly falls back to a full
+   * replace. */
+  persistLocal(data: LedgerData, previous?: LedgerData): Promise<void>;
 
   /** Mirror a save out to the linked file, if any is connected. No-op
    * otherwise. Should update fileStatus (via the returned status) on

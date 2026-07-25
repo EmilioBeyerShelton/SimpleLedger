@@ -29,7 +29,7 @@ export interface Transaction {
   /** Optional receipt/photo, already downscaled+recompressed client-side
    * (see lib/utils/image.ts) before it ever reaches this object — a
    * `data:image/jpeg;base64,...` data URL, or null/omitted if none. Stored
-   * as TEXT in SQLite (see lib/db/schema.ts), same as everywhere else this
+   * as TEXT in SQLite (see lib/db/drizzleSchema.ts), same as everywhere else this
    * object travels (JSON over the Electron IPC boundary, JSON backups). */
   photo?: string | null;
   /** Free-form labels, e.g. ['imported'] for CSV-imported transactions.

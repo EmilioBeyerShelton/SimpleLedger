@@ -2,62 +2,49 @@
 // separate from ledgerRepository.ts so they're easy to unit test and reuse
 // (e.g. a future export-to-CSV feature could read straight off these row
 // shapes instead of the nested LedgerData tree).
+//
+// Row types are inferred straight from drizzleSchema.ts (Drizzle's
+// `$inferSelect`/`$inferInsert`) rather than hand-declared here — this
+// used to be a separate, manually-kept-in-sync set of interfaces; now
+// there's exactly one place (drizzleSchema.ts) that knows the table
+// shapes, and these types just reflect it. Note the field names are
+// therefore the schema's camelCase JS names (`fromAccount`,
+// `groupTransactionId`, ...), not the snake_case SQL column names.
 import type { LedgerData, Account, Transaction, Group, GroupTransaction } from '@/types/ledger';
+import type {
+  accounts,
+  transactions,
+  groups,
+  groupTransactions,
+  splits,
+  settings
+} from './drizzleSchema';
 
 export const DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID = 'expenses.imported_expense';
 
-export interface AccountRow {
-  id: string;
-  title: string;
-}
-export interface TransactionRow {
-  id: number;
-  date: string;
-  title: string;
-  amount: number;
-  from_account: string;
-  to_account: string;
-  photo: string | null;
-  tags: string | null;
-  status: string | null;
-}
-export interface GroupRow {
-  id: number;
-  name: string;
-  members: string;
-  budget: number | null;
-}
-export interface GroupTransactionRow {
-  id: number;
-  group_id: number;
-  transaction_id: number;
-}
-export interface SplitRow {
-  group_transaction_id: number;
-  member: string;
-  amount: number;
-}
-export interface SettingRow {
-  key: string;
-  value: string | null;
-}
+export type AccountRow = typeof accounts.$inferSelect;
+export type TransactionRow = typeof transactions.$inferSelect;
+export type GroupRow = typeof groups.$inferSelect;
+export type GroupTransactionRow = typeof groupTransactions.$inferSelect;
+export type SplitRow = typeof splits.$inferSelect;
+export type SettingRow = typeof settings.$inferSelect;
 
-export function accountsToRows(accounts: Account[]): AccountRow[] {
-  return accounts.map(a => ({ id: a.id, title: a.title }));
+export function accountsToRows(accountList: Account[]): AccountRow[] {
+  return accountList.map(a => ({ id: a.id, title: a.title }));
 }
 
 export function rowsToAccounts(rows: AccountRow[]): Account[] {
   return rows.map(r => ({ id: r.id, title: r.title }));
 }
 
-export function transactionsToRows(transactions: Transaction[]): TransactionRow[] {
-  return transactions.map(t => ({
+export function transactionsToRows(transactionList: Transaction[]): TransactionRow[] {
+  return transactionList.map(t => ({
     id: t.id,
     date: t.date,
     title: t.title,
     amount: t.amount,
-    from_account: t.from,
-    to_account: t.to,
+    fromAccount: t.from,
+    toAccount: t.to,
     photo: t.photo ?? null,
     tags: t.tags && t.tags.length ? JSON.stringify(t.tags) : null,
     status: t.status ?? null
@@ -70,8 +57,8 @@ export function rowsToTransactions(rows: TransactionRow[]): Transaction[] {
     date: r.date,
     title: r.title,
     amount: r.amount,
-    from: r.from_account,
-    to: r.to_account,
+    from: r.fromAccount,
+    to: r.toAccount,
     photo: r.photo ?? null,
     tags: safeParseTags(r.tags),
     status: r.status === 'flagged' ? 'flagged' : undefined
@@ -90,8 +77,8 @@ function safeParseTags(raw: string | null): string[] | undefined {
   }
 }
 
-export function groupsToRows(groups: Group[]): GroupRow[] {
-  return groups.map(g => ({
+export function groupsToRows(groupList: Group[]): GroupRow[] {
+  return groupList.map(g => ({
     id: g.id,
     name: g.name,
     members: JSON.stringify(g.members),
@@ -122,14 +109,14 @@ export function groupTransactionsToRows(gts: GroupTransaction[]): {
   splits: SplitRow[];
 } {
   const gt: GroupTransactionRow[] = [];
-  const splits: SplitRow[] = [];
+  const splitRows: SplitRow[] = [];
   gts.forEach(g => {
-    gt.push({ id: g.id, group_id: g.groupId, transaction_id: g.transactionId });
+    gt.push({ id: g.id, groupId: g.groupId, transactionId: g.transactionId });
     g.splits.forEach(s =>
-      splits.push({ group_transaction_id: g.id, member: s.member, amount: s.amount })
+      splitRows.push({ groupTransactionId: g.id, member: s.member, amount: s.amount })
     );
   });
-  return { gt, splits };
+  return { gt, splits: splitRows };
 }
 
 export function rowsToGroupTransactions(
@@ -138,27 +125,27 @@ export function rowsToGroupTransactions(
 ): GroupTransaction[] {
   const splitsByGtId = new Map<number, { member: string; amount: number }[]>();
   splitRows.forEach(s => {
-    const list = splitsByGtId.get(s.group_transaction_id) ?? [];
+    const list = splitsByGtId.get(s.groupTransactionId) ?? [];
     list.push({ member: s.member, amount: s.amount });
-    splitsByGtId.set(s.group_transaction_id, list);
+    splitsByGtId.set(s.groupTransactionId, list);
   });
   return gtRows.map(r => ({
     id: r.id,
-    groupId: r.group_id,
-    transactionId: r.transaction_id,
+    groupId: r.groupId,
+    transactionId: r.transactionId,
     splits: splitsByGtId.get(r.id) ?? []
   }));
 }
 
-export function settingsToRows(settings: LedgerData['settings']): SettingRow[] {
+export function settingsToRows(ledgerSettings: LedgerData['settings']): SettingRow[] {
   return [
-    { key: 'defaultAccountId', value: settings.defaultAccountId },
-    { key: 'hasSeenWelcome', value: settings.hasSeenWelcome ? '1' : '0' },
-    { key: 'isDemoData', value: settings.isDemoData ? '1' : '0' },
-    { key: 'mainCurrency', value: settings.mainCurrency },
-    { key: 'baseAssetAccountId', value: settings.baseAssetAccountId },
-    { key: 'accountChipCounts', value: JSON.stringify(settings.accountChipCounts ?? {}) },
-    { key: 'importFallbackAccountId', value: settings.importFallbackAccountId ?? null }
+    { key: 'defaultAccountId', value: ledgerSettings.defaultAccountId },
+    { key: 'hasSeenWelcome', value: ledgerSettings.hasSeenWelcome ? '1' : '0' },
+    { key: 'isDemoData', value: ledgerSettings.isDemoData ? '1' : '0' },
+    { key: 'mainCurrency', value: ledgerSettings.mainCurrency },
+    { key: 'baseAssetAccountId', value: ledgerSettings.baseAssetAccountId },
+    { key: 'accountChipCounts', value: JSON.stringify(ledgerSettings.accountChipCounts ?? {}) },
+    { key: 'importFallbackAccountId', value: ledgerSettings.importFallbackAccountId ?? null }
   ];
 }
 

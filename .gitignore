@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-electron
+electron/generated
 ios/App/App/public
 ios/App/Pods
 ios/App/App.xcworkspace

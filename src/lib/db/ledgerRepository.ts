@@ -1,21 +1,33 @@
-// The shared read/write layer on top of a SqlExecutor. Both the web
-// adapter (sqlite-wasm) and the iOS adapter (@capacitor-community/sqlite)
-// drive their SQLite connection through this same code — it's the one
-// place that knows how a LedgerData object maps onto the six tables in
-// schema.ts.
+// The shared read/write layer every adapter's SqlExecutor drives — reads
+// and writes through drizzle-orm's query builder (see drizzleExecutor.ts)
+// instead of hand-written SQL strings, so this is the one place that
+// knows how a LedgerData object maps onto the six tables in
+// drizzleSchema.ts. Schema creation itself now lives in
+// src/lib/db/migrations/runner.ts — this file assumes the schema already
+// exists (every adapter calls runMigrations() before ever calling
+// readLedgerData()/writeLedgerData() — see web.ts/capacitor.ts/main.cjs).
 //
-// Writes are "full replace": every save wipes every table and reinserts
-// from the in-memory LedgerData the Zustand store just computed, all
-// inside one transaction. That mirrors the store's existing `mutate()`
-// pattern (which already recomputes the whole LedgerData object per
-// action) and keeps this layer simple — no per-action SQL, no diffing.
-// It's the right trade-off for personal-finance-scale data (hundreds to
-// low thousands of rows); if this ever needs to scale to something much
-// bigger, the place to optimize is here, without touching the store or
-// any UI code. See ARCHITECTURE.md ("Persistence layer: SQLite").
-import type { LedgerData } from '@/types/ledger';
+// Writes are incremental when a `previous` LedgerData is supplied: each
+// table is diffed (see diff.ts) and only the rows that actually changed
+// get INSERT/UPDATE/DELETE'd, all inside one transaction. Without a
+// `previous` (loading a linked file, restoring a backup, connecting to a
+// different database — anywhere the *entire* dataset is being replaced
+// wholesale, not incrementally edited), this falls back to the old
+// delete-everything-then-reinsert-everything strategy, which is the
+// correct behavior for a wholesale replacement, not just a fallback.
+// See ARCHITECTURE.md ("Persistence layer: SQLite").
+import { eq } from 'drizzle-orm';
+import type { LedgerData, Settings } from '@/types/ledger';
 import type { SqlExecutor } from './types';
-import { CREATE_TABLE_STATEMENTS, TABLES_IN_DELETE_ORDER } from './schema';
+import { createDrizzleDb, type DrizzleDb } from './drizzleExecutor';
+import {
+  accounts,
+  transactions,
+  groups,
+  groupTransactions,
+  splits,
+  settings
+} from './drizzleSchema';
 import {
   accountsToRows,
   rowsToAccounts,
@@ -27,42 +39,20 @@ import {
   rowsToGroupTransactions,
   settingsToRows,
   rowsToSettings,
-  type AccountRow,
-  type TransactionRow,
-  type GroupRow,
-  type GroupTransactionRow,
-  type SplitRow,
-  type SettingRow
+  type SplitRow
 } from './mapping';
-
-export async function createSchema(exec: SqlExecutor): Promise<void> {
-  for (const stmt of CREATE_TABLE_STATEMENTS) {
-    await exec.run(stmt);
-  }
-  // `CREATE TABLE IF NOT EXISTS` doesn't retroactively add columns to a
-  // table that already existed (e.g. a local db created before the
-  // `photo` column existed) — ALTER TABLE ADD COLUMN backfills it.
-  // SQLite errors if the column's already there; ignore that case.
-  for (const column of ['photo', 'tags', 'status']) {
-    try {
-      await exec.run(`ALTER TABLE transactions ADD COLUMN ${column} TEXT`);
-    } catch {
-      // already has the column
-    }
-  }
-}
+import { diffRows, shallowRowEqual, groupBy } from './diff';
 
 export async function readLedgerData(exec: SqlExecutor): Promise<LedgerData> {
+  const db = createDrizzleDb(exec);
   const [accountRows, transactionRows, groupRows, gtRows, splitRows, settingRows] =
     await Promise.all([
-      exec.all<AccountRow>('SELECT id, title FROM accounts'),
-      exec.all<TransactionRow>(
-        'SELECT id, date, title, amount, from_account, to_account, photo, tags, status FROM transactions'
-      ),
-      exec.all<GroupRow>('SELECT id, name, members, budget FROM groups'),
-      exec.all<GroupTransactionRow>('SELECT id, group_id, transaction_id FROM group_transactions'),
-      exec.all<SplitRow>('SELECT group_transaction_id, member, amount FROM splits'),
-      exec.all<SettingRow>('SELECT key, value FROM settings')
+      db.select().from(accounts),
+      db.select().from(transactions),
+      db.select().from(groups),
+      db.select().from(groupTransactions),
+      db.select().from(splits),
+      db.select().from(settings)
     ]);
 
   // Deliberately NOT wrapped in ensureImportFallbackAccount here — this
@@ -83,49 +73,156 @@ export async function readLedgerData(exec: SqlExecutor): Promise<LedgerData> {
   };
 }
 
-export async function writeLedgerData(exec: SqlExecutor, data: LedgerData): Promise<void> {
+export async function writeLedgerData(
+  exec: SqlExecutor,
+  data: LedgerData,
+  previous?: LedgerData
+): Promise<void> {
+  const db = createDrizzleDb(exec);
+  if (!previous) {
+    await writeLedgerDataFullReplace(db, data);
+    return;
+  }
+  await writeLedgerDataIncremental(db, previous, data);
+}
+
+async function writeLedgerDataFullReplace(db: DrizzleDb, data: LedgerData): Promise<void> {
   const accountRows = accountsToRows(data.accounts);
   const transactionRows = transactionsToRows(data.transactions);
   const groupRows = groupsToRows(data.groups);
   const { gt: gtRows, splits: splitRows } = groupTransactionsToRows(data.groupTransactions);
   const settingRows = settingsToRows(data.settings);
 
-  await exec.transaction(async () => {
-    for (const table of TABLES_IN_DELETE_ORDER) {
-      await exec.run(`DELETE FROM ${table}`);
-    }
-    for (const a of accountRows) {
-      await exec.run('INSERT INTO accounts (id, title) VALUES (?, ?)', [a.id, a.title]);
-    }
-    for (const t of transactionRows) {
-      await exec.run(
-        'INSERT INTO transactions (id, date, title, amount, from_account, to_account, photo, tags, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [t.id, t.date, t.title, t.amount, t.from_account, t.to_account, t.photo, t.tags, t.status]
-      );
-    }
-    for (const g of groupRows) {
-      await exec.run('INSERT INTO groups (id, name, members, budget) VALUES (?, ?, ?, ?)', [
-        g.id,
-        g.name,
-        g.members,
-        g.budget
-      ]);
-    }
-    for (const gt of gtRows) {
-      await exec.run(
-        'INSERT INTO group_transactions (id, group_id, transaction_id) VALUES (?, ?, ?)',
-        [gt.id, gt.group_id, gt.transaction_id]
-      );
-    }
-    for (const s of splitRows) {
-      await exec.run('INSERT INTO splits (group_transaction_id, member, amount) VALUES (?, ?, ?)', [
-        s.group_transaction_id,
-        s.member,
-        s.amount
-      ]);
-    }
-    for (const s of settingRows) {
-      await exec.run('INSERT INTO settings (key, value) VALUES (?, ?)', [s.key, s.value]);
-    }
+  await db.transaction(async tx => {
+    // Child-to-parent order, respecting the foreign keys in
+    // drizzleSchema.ts.
+    await tx.delete(splits);
+    await tx.delete(groupTransactions);
+    await tx.delete(groups);
+    await tx.delete(transactions);
+    await tx.delete(accounts);
+    await tx.delete(settings);
+
+    if (accountRows.length) await tx.insert(accounts).values(accountRows);
+    if (transactionRows.length) await tx.insert(transactions).values(transactionRows);
+    if (groupRows.length) await tx.insert(groups).values(groupRows);
+    if (gtRows.length) await tx.insert(groupTransactions).values(gtRows);
+    if (splitRows.length) await tx.insert(splits).values(splitRows);
+    if (settingRows.length) await tx.insert(settings).values(settingRows);
   });
+}
+
+function splitsEqual(a: SplitRow[], b: SplitRow[]): boolean {
+  if (a.length !== b.length) return false;
+  const sort = (rows: SplitRow[]) => [...rows].sort((x, y) => x.member.localeCompare(y.member));
+  const sa = sort(a);
+  const sb = sort(b);
+  return sa.every((row, i) => row.member === sb[i].member && row.amount === sb[i].amount);
+}
+
+async function writeLedgerDataIncremental(
+  db: DrizzleDb,
+  previous: LedgerData,
+  next: LedgerData
+): Promise<void> {
+  await db.transaction(async tx => {
+    // ---- accounts ----
+    const accountDiff = diffRows(
+      accountsToRows(previous.accounts),
+      accountsToRows(next.accounts),
+      r => r.id,
+      shallowRowEqual
+    );
+    for (const row of accountDiff.toDelete)
+      await tx.delete(accounts).where(eq(accounts.id, row.id));
+    if (accountDiff.toInsert.length) await tx.insert(accounts).values(accountDiff.toInsert);
+    for (const row of accountDiff.toUpdate) {
+      await tx.update(accounts).set(row).where(eq(accounts.id, row.id));
+    }
+
+    // ---- transactions ----
+    const txDiff = diffRows(
+      transactionsToRows(previous.transactions),
+      transactionsToRows(next.transactions),
+      r => r.id,
+      shallowRowEqual
+    );
+    for (const row of txDiff.toDelete)
+      await tx.delete(transactions).where(eq(transactions.id, row.id));
+    if (txDiff.toInsert.length) await tx.insert(transactions).values(txDiff.toInsert);
+    for (const row of txDiff.toUpdate) {
+      await tx.update(transactions).set(row).where(eq(transactions.id, row.id));
+    }
+
+    // ---- groups ----
+    const groupDiff = diffRows(
+      groupsToRows(previous.groups),
+      groupsToRows(next.groups),
+      r => r.id,
+      shallowRowEqual
+    );
+    for (const row of groupDiff.toDelete) await tx.delete(groups).where(eq(groups.id, row.id));
+    if (groupDiff.toInsert.length) await tx.insert(groups).values(groupDiff.toInsert);
+    for (const row of groupDiff.toUpdate) {
+      await tx.update(groups).set(row).where(eq(groups.id, row.id));
+    }
+
+    // ---- group_transactions + splits ----
+    const prevGt = groupTransactionsToRows(previous.groupTransactions);
+    const nextGt = groupTransactionsToRows(next.groupTransactions);
+    const gtDiff = diffRows(prevGt.gt, nextGt.gt, r => r.id, shallowRowEqual);
+
+    for (const row of gtDiff.toDelete) {
+      await tx.delete(splits).where(eq(splits.groupTransactionId, row.id));
+      await tx.delete(groupTransactions).where(eq(groupTransactions.id, row.id));
+    }
+    if (gtDiff.toInsert.length) await tx.insert(groupTransactions).values(gtDiff.toInsert);
+    for (const row of gtDiff.toUpdate) {
+      await tx.update(groupTransactions).set(row).where(eq(groupTransactions.id, row.id));
+    }
+
+    // Splits have no id of their own — they're owned by their
+    // group_transaction. Re-syncing per-GT (delete+reinsert that GT's
+    // rows) rather than diffing individual split rows keeps this simple
+    // and correct; the row count per GT is tiny (one per group member),
+    // so there's no real cost to it. Only touches a GT whose splits
+    // actually differ, or whose GT row was itself inserted/updated —
+    // an unrelated group transaction with unchanged splits triggers zero
+    // writes here.
+    const prevSplitsByGt = groupBy(prevGt.splits, s => s.groupTransactionId);
+    const nextSplitsByGt = groupBy(nextGt.splits, s => s.groupTransactionId);
+    const deletedGtIds = new Set(gtDiff.toDelete.map(r => r.id));
+    const touchedGtIds = new Set([...gtDiff.toInsert, ...gtDiff.toUpdate].map(r => r.id));
+    const allGtIds = new Set([...prevSplitsByGt.keys(), ...nextSplitsByGt.keys()]);
+    for (const gtId of allGtIds) {
+      if (deletedGtIds.has(gtId)) continue; // splits already deleted above
+      const prevSplitRows = prevSplitsByGt.get(gtId) ?? [];
+      const nextSplitRows = nextSplitsByGt.get(gtId) ?? [];
+      if (!touchedGtIds.has(gtId) && splitsEqual(prevSplitRows, nextSplitRows)) continue;
+      await tx.delete(splits).where(eq(splits.groupTransactionId, gtId));
+      if (nextSplitRows.length) await tx.insert(splits).values(nextSplitRows);
+    }
+
+    // ---- settings ----
+    await syncSettings(tx, previous.settings, next.settings);
+  });
+}
+
+async function syncSettings(
+  tx: Parameters<Parameters<DrizzleDb['transaction']>[0]>[0],
+  previous: Settings,
+  next: Settings
+): Promise<void> {
+  const settingsDiff = diffRows(
+    settingsToRows(previous),
+    settingsToRows(next),
+    r => r.key,
+    shallowRowEqual
+  );
+  for (const row of settingsDiff.toDelete)
+    await tx.delete(settings).where(eq(settings.key, row.key));
+  if (settingsDiff.toInsert.length) await tx.insert(settings).values(settingsDiff.toInsert);
+  for (const row of settingsDiff.toUpdate) {
+    await tx.update(settings).set(row).where(eq(settings.key, row.key));
+  }
 }

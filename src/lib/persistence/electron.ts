@@ -51,8 +51,12 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
     return this.status;
   }
 
-  async persistLocal(data: LedgerData): Promise<void> {
-    const res = await bridge().dbWrite(undefined, JSON.stringify(data));
+  async persistLocal(data: LedgerData, previous?: LedgerData): Promise<void> {
+    const res = await bridge().dbWrite(
+      undefined,
+      JSON.stringify(data),
+      previous ? JSON.stringify(previous) : undefined
+    );
     if (!res.ok) console.error('Local save failed', res.error);
   }
 

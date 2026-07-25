@@ -4,10 +4,11 @@ export interface ElectronLedgerBridge {
   dbRead(
     filePath?: string | null
   ): Promise<{ ok: true; data: string | null } | { ok: false; error: string }>;
-  /** Parses `jsonContents` as LedgerData and full-replace-writes it into the .sqlite3 file at `filePath` (or the default local db if omitted). */
+  /** Parses `jsonContents` as LedgerData and writes it into the .sqlite3 file at `filePath` (or the default local db if omitted). When `previousJsonContents` is given, only the rows that actually changed since it are written (see ledgerRepository.ts's writeLedgerData); omitted, this is a full replace. */
   dbWrite(
     filePath: string | null | undefined,
-    jsonContents: string
+    jsonContents: string,
+    previousJsonContents?: string
   ): Promise<{ ok: true } | { ok: false; error: string }>;
   /** Writes raw uploaded .sqlite3 bytes to a throwaway temp file, reads it via the normal DB-reading code path, and returns the resulting LedgerData as a JSON-serialized string. Used only for the manual "upload backup" flow. */
   dbReadFromBytes(
