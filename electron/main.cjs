@@ -13,7 +13,7 @@
 //
 //     Schema, migrations, AND the LedgerData <-> row read/write logic are
 //     all shared with web + iOS via electron/generated/db.cjs, an esbuild
-//     bundle of src/lib/db/migrations/* + src/lib/db/ledgerRepository.ts
+//     bundle of src/infrastructure/db/migrations/* + src/infrastructure/db/ledgerRepository.ts
 //     (see scripts/build-electron-db.mjs — run automatically by the
 //     electron:dev/electron:preview/electron:build scripts). This file no
 //     longer carries its own hand-duplicated copy of any of that — the
@@ -92,9 +92,9 @@ app.on('window-all-closed', () => {
 });
 
 // ---------- SQLite schema (via shared migrations) + LedgerData read/write ----------
-// The DDL lives in ./drizzle/*.sql (generated from src/lib/db/drizzleSchema.ts
+// The DDL lives in ./drizzle/*.sql (generated from src/infrastructure/db/drizzleSchema.ts
 // by `drizzle-kit generate`); readLedgerData()/writeLedgerData() (from
-// electron/generated/db.cjs, i.e. src/lib/db/ledgerRepository.ts) do the
+// electron/generated/db.cjs, i.e. src/infrastructure/db/ledgerRepository.ts) do the
 // actual LedgerData <-> row translation, identically to web.ts/capacitor.ts.
 // This file's only remaining job is wrapping better-sqlite3's synchronous
 // API in the same async SqlExecutor shape those functions expect.
@@ -160,7 +160,7 @@ async function writeLedgerDataToDb(filePath, data, previous) {
 }
 
 // ---------- Persistence IPC ----------
-// Mirrors src/lib/persistence/types.ts (PersistenceAdapter). Errors are
+// Mirrors src/data/types.ts (PersistenceAdapter). Errors are
 // returned as { ok: false, error } rather than thrown, since they cross an
 // IPC boundary and Error objects don't serialize cleanly. The wire format
 // for `data`/`contents` is always a JSON string — SQLite specifics never

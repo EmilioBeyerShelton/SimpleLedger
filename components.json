@@ -5,17 +5,17 @@
   "tsx": true,
   "tailwind": {
     "config": "tailwind.config.js",
-    "css": "src/styles/globals.css",
+    "css": "src/presentation/styles/globals.css",
     "baseColor": "neutral",
     "cssVariables": true,
     "prefix": ""
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@/components",
-    "ui": "@/components/ui",
-    "lib": "@/lib",
+    "components": "@/presentation/components",
+    "ui": "@/presentation/components/ui",
+    "lib": "@/infrastructure",
     "hooks": "@/hooks",
-    "utils": "@/lib/utils"
+    "utils": "@/infrastructure/utils/cn"
   }
 }
