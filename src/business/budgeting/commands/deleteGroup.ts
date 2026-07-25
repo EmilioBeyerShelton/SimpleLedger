@@ -1,12 +1,9 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
-export function createDeleteGroup(repo: Repository) {
-  return function deleteGroup(id: number): void {
-    const data = repo.getData();
-    repo.setData({
-      ...data,
-      groups: data.groups.filter(g => g.id !== id),
-      groupTransactions: data.groupTransactions.filter(gt => gt.groupId !== id)
-    });
+export function deleteGroup(current: LedgerData, id: number): LedgerData {
+  return {
+    ...current,
+    groups: current.groups.filter(g => g.id !== id),
+    groupTransactions: current.groupTransactions.filter(gt => gt.groupId !== id)
   };
 }

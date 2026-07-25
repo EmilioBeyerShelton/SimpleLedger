@@ -224,12 +224,14 @@ Presentation     (no separate type — see below)
   (`src/business/shared/models.ts`) — not a type cast — and
   `src/business/store/useLedgerStore.ts` is the *only* place that calls
   them, because it's the only file in the Business Domain allowed to talk
-  to `@/data` at all (every Command/Query only ever sees the
-  already-converted `LedgerData`, via the store's `Repository`).
+  to `@/data` at all (every Command only ever sees the already-converted
+  `LedgerData`, since the store passes it in directly as a plain function
+  argument — see "Commands, Queries, and how they're wired up").
   `business/settings/commands/loadDemoData.ts` and `clearData.ts` are the
   two Commands that also touch `@/data` (for `generateDemoData()` and
   `defaultData()`) and they follow the same rule: call `@/data`, then
-  `toBusinessLedgerData()`, before the result ever reaches `repo.setData()`.
+  `toBusinessLedgerData()`, before the result is returned as the Command's
+  next `LedgerData`.
 - **Business → Presentation has no fourth type.** This is a deliberate,
   narrower scope decision, not an oversight: nothing in this app has ever
   needed Presentation's view of an `Account`/`Transaction` to differ in
@@ -261,9 +263,10 @@ Presentation     (no separate type — see below)
 
 `src/business/` is organized **Domain → Feature**, where each Feature is
 one file — no extra nesting, no split between a "Command object" file and
-a "Handler" file. A Domain's public surface (`index.ts`) exposes its
-Commands (wrapped in a factory, see below) and re-exports its Queries
-(plain functions) directly.
+a "Handler" file. A Domain's public surface (`index.ts`) re-exports its
+Commands and Queries directly — both are plain functions now (see
+"Commands, Queries, and how they're wired up" below), so there's no
+factory wrapping to do.
 
 Current Domain split:
 
@@ -277,12 +280,11 @@ Current Domain split:
 Plus two cross-Domain folders that aren't Domains themselves:
 
 - **`store/`** — `useLedgerStore.ts`, the Zustand store (see "1.
-  Presentation" and "Commands, Queries, and dependency injection").
+  Presentation" and "Commands, Queries, and how they're wired up").
 - **`shared/`** — `models.ts` (the cross-Domain `LedgerData` Model and its
-  sub-types), `mappers.ts` (the Data ↔ Business conversion), `repository.ts`
-  (the `Repository` DI shape), and `nextId.ts` (id generation — no
-  business meaning of its own, shared by every Domain that creates a new
-  Transaction/Group/GroupTransaction).
+  sub-types), `mappers.ts` (the Data ↔ Business conversion), and
+  `nextId.ts` (id generation — no business meaning of its own, shared by
+  every Domain that creates a new Transaction/Group/GroupTransaction).
 
 Each Domain folder:
 
@@ -293,21 +295,21 @@ src/business/ledger/
   rules/
     accountInUseRule.ts     e.g. "can't delete an account with transactions"
     accountIdUniqueRule.ts
-  commands/                 mutations — each needs the Repository injected
-    addTransaction.ts        (see "Commands, Queries, and DI" below)
-    updateTransaction.ts
+  commands/                 mutations — plain functions, no injected
+    addTransaction.ts        dependency (see "Commands, Queries, and how
+    updateTransaction.ts     they're wired up" below)
     deleteTransaction.ts
     saveAccount.ts
     deleteAccount.ts
-  queries/                   pure reads — no injection, called directly
-    accountBalance.ts
+  queries/                   pure reads — same shape as Commands, just
+    accountBalance.ts         read-only
     accountPath.ts
     classifyAccount.ts
-  index.ts                   createLedgerCommands(repo) factory +
-                              re-exported Query functions
+  index.ts                   re-exports every Command and Query function
+                              directly — no factory, nothing to wire up
 ```
 
-## Commands, Queries, and dependency injection
+## Commands, Queries, and how they're wired up
 
 This is the one place this app's implementation deliberately departs from
 the source pattern's mechanics, not just its vocabulary. The source
@@ -317,50 +319,62 @@ by that `type` string. That indirection earns its keep in a system with
 real transport (HTTP, a queue) between the caller and the handler — it's
 what lets a Command survive a network hop, get logged, retried, etc. None
 of that applies here: a "Command" is a same-process, synchronous function
-call. Routing it through a `type`-keyed registry added a layer of
-generic/`any`-typed indirection with no corresponding benefit, so it was
-removed in favor of the same shape any TypeScript codebase already reaches
-for:
+call, so it was simplified twice (see "History"): first by dropping the
+`type`-string registry in favor of plain functions, then — the more recent
+change — by dropping the dependency-injection layer those plain functions
+were originally invoked through:
 
-- **A Feature is a function.** One parameter — usually a small object
-  whose shape is defined in the *same file*, right above the function —
-  and (for a Command) a return value describing what happened (`void`, or
-  a `{ ok, error }`-shaped Result for anything that can fail). See any
-  file under `commands/` or `queries/` for the shape.
-- **Queries have no dependencies**, because everything they need (the
-  relevant slice of `LedgerData` — `accounts`, `transactions`, ...) is
-  data Presentation already holds (it's on `useLedgerStore`'s `data`
-  field every page selects). So a Query is just a plain exported
-  function, imported directly from `@/business/<domain>` and called with
-  that data as an explicit argument — e.g. `getAccountBalance({
-  accountId, transactions: data.transactions })` in `AccountsPage.tsx`.
-  No store involvement at all.
-- **Commands have exactly one real dependency: persistence.** A Command
-  needs to read the *current* `LedgerData` and write back the *next* one
-  through the store's `mutate()` — that's a dependency Presentation
-  can't supply itself (only the store can), so it's the one place this
-  app uses **dependency injection through a factory**: each
-  `commands/<name>.ts` file exports `createX(repo: Repository)`, where
-  `Repository` (`src/business/shared/repository.ts`) is just `{
-  getData(): LedgerData; setData(next: LedgerData): void }`. Calling the
-  factory returns the actual function Presentation calls — the "DI" is
-  the factory closing over `repo` so the returned function's signature is
-  just its real parameter, nothing environment-specific leaking in. Note
-  `Repository` deals exclusively in the Business Domain's `LedgerData` —
-  it has no idea `@/data`'s `PersistedLedgerData` even exists.
-- **The store wires it up once.** `useLedgerStore.ts` builds one `repo`
-  object (`getData` reads its own `data` field; `setData` calls its own
-  `mutate()`), calls each Domain's `createXCommands(repo)` factory
-  exactly once inside `create()`, and spreads the result into its own
-  state — so `addTransaction`, `saveAccount`, `addGroup`, etc. end up as
-  ordinary store methods. A page calls `useLedgerStore(s =>
-  s.addTransaction)` and then `addTransaction(payload)`, no different
-  from any other Zustand action.
+- **A Feature is a function — always the same shape.** One parameter (a
+  small object whose shape is defined in the *same file*, right above the
+  function) plus, as of this app's second simplification, an *explicit*
+  `current: LedgerData` first parameter. A Query returns whatever it
+  computes; a Command returns the next `LedgerData` (or a Result type —
+  `{ ok: true; data: LedgerData } | { ok: false; error: string }` — for
+  the two that can fail: `saveAccount`, `deleteAccount`). See any file
+  under `commands/` or `queries/` for the shape.
+- **Neither Commands nor Queries have an injected dependency anymore.**
+  Both just take `current` (or the relevant slice of it) as a plain
+  argument and return a plain result — a Command doesn't need to *reach
+  out* for the current state or *push* its result anywhere; it's already
+  included in what's passed in and handed back. This app used to give Commands
+  read/write access to the store through a `Repository` interface
+  (`{ getData(): LedgerData; setData(next: LedgerData): void }`) injected
+  via a `createX(repo)` factory — real dependency injection, useful in a
+  system where the caller and the callee might not be the same code. Here
+  they always are: `business/store/useLedgerStore.ts` is the *only* thing
+  that ever calls a Command, so the "injected dependency" was always
+  going to be that store's own `get`/`set`, just handed to the Command
+  through an extra layer of indirection instead of as a normal argument.
+  Removing that layer didn't lose anything — a Command is exactly as
+  testable (call it with a sample `LedgerData`, assert on what comes
+  back), just with one fewer file and one fewer concept (`Repository`) to
+  understand per Domain.
+- **The store calls Commands directly and applies the result.**
+  `useLedgerStore.ts` imports each Domain's module (`import * as ledger
+  from '@/business/ledger'`, etc.) and wires every action the same way:
+  read `get().data`, call the Command, `set({ data: result })` (or, for
+  the two Result-returning Commands, only `set()` on the `ok: true`
+  branch). A page calls `useLedgerStore(s => s.addTransaction)` and then
+  `addTransaction(payload)`, exactly as before this change — Presentation
+  never saw the `Repository`/factory machinery and doesn't see its
+  removal either; this was entirely an internal simplification of how the
+  store itself is authored.
+- **Persistence is automatic, via Zustand's own `subscribe()`, not a
+  hand-rolled choke point.** The old `Repository`-backed `mutate()`
+  guaranteed every Command's result got persisted by construction (a
+  Command couldn't set `data` any other way). Removing `Repository`
+  needed a different way to keep that guarantee without reintroducing
+  bookkeeping every action has to remember — `useLedgerStore.subscribe()`,
+  registered once after the store is created, reacts to *any* change to
+  `data` and persists it, regardless of which action caused the change.
+  See that subscriber's own comment in `useLedgerStore.ts` for the one
+  trade-off this involves (it also fires, harmlessly, right after the
+  initial load).
 
-Net effect: Presentation never imports a Command's factory or touches
-`Repository` — only the store does, once. Presentation just calls
-functions with a plain parameter and (for Commands) gets a plain result
-back.
+Net effect: Presentation's contract is completely unchanged (it always
+just called store methods with a plain parameter and got a plain result
+back) — what changed is entirely internal to how `useLedgerStore.ts` is
+authored: no `Repository`, no per-Domain factory, no `createX()` wrapping.
 
 ## Adaptation notes: where this app diverges from the source pattern
 
@@ -370,21 +384,23 @@ translation:
 1. **No controllers / HTTP, no Command/Query bus.** Presentation's
    "transport" is DOM events and React state, not HTTP requests, and a
    Command/Query here is a function call, not a message — see "Commands,
-   Queries, and dependency injection" above for the full reasoning.
+   Queries, and how they're wired up" above for the full reasoning.
    `useLedgerStore` plays the role a controller action plays in the
    source pattern (receive intent from the UI, call the right Domain
    function) without needing a dispatch/lookup mechanism to do it.
 
-2. **No standing repository object per Domain.** Because `LedgerData` is
-   always fully loaded in memory (rule #10, full-replace writes) and
-   never queried incrementally, there's no need for each Domain to define
-   its own repository interface/implementation pair the way the source
-   pattern's Business Domain layer does — there's exactly one shared
-   `Repository` shape (`src/business/shared/repository.ts`), used only to
-   inject persistence into Commands (see above). Queries don't need it at
-   all. Don't build per-Domain SQL queries — that would violate rule #8
-   in `.claude/CLAUDE.md` and duplicate what `ledgerRepository.ts`
-   already does for the whole tree.
+2. **No repository object at all, per-Domain or shared.** Because
+   `LedgerData` is always fully loaded in memory (rule #10, full-replace
+   writes) and never queried incrementally, there's no need for each
+   Domain to define its own repository interface/implementation pair the
+   way the source pattern's Business Domain layer does. This app went
+   further than just consolidating that into one shared shape (an earlier
+   version's `Repository` interface) — it removed the concept entirely:
+   `useLedgerStore.ts` is the sole caller of every Command, so it just
+   passes its own `data` in as a plain argument instead of injecting an
+   object that wraps the same access. Don't build per-Domain SQL
+   queries — that would violate rule #8 in `.claude/CLAUDE.md` and
+   duplicate what `ledgerRepository.ts` already does for the whole tree.
 
 3. **Cross-Domain communication favors the implicit route by default.**
    The pattern offers "direct via UseCases" or "implicit via Data Domain
@@ -398,9 +414,9 @@ translation:
    side effect that belongs to the other Domain — in which case the
    initiating Domain's Command imports the other Domain's Command
    function directly and calls it inline (both are plain functions over
-   the same in-memory `LedgerData`; the outer `mutate()` call still
-   persists once, at the end). Not yet exercised in this codebase — no
-   Feature so far needs it.
+   the same in-memory `LedgerData`; the store still only `set()`s and
+   persists once, with whatever the outermost Command finally returns).
+   Not yet exercised in this codebase — no Feature so far needs it.
 
 4. **No network topology.** The source pattern's Public/Protected/Private
    zone and gateway/core-split sections describe multi-service network
@@ -433,14 +449,27 @@ list — and live in `src/infrastructure/utils/format.ts`.
 
 The project-wide refactor into `src/domains/` originally used a literal
 CQRS Command/Query-object-plus-bus mechanism (mirroring the source
-pattern's mechanics, not just its structure). That was simplified to the
-plain-functions-plus-DI-factory shape described above shortly after —
-same Domain/Feature boundaries and the same layering rules, just without
-the `type`-string registry indirection, which added complexity with no
-benefit in a same-process SPA. If you find old references to
-"CommandHandler", "QueryHandler", `dispatch()`, or `useLedgerStore`'s
-`query()` method anywhere (comments, old branches), they describe that
-earlier, since-replaced mechanism.
+pattern's mechanics, not just its structure). That was simplified to a
+plain-functions-plus-DI-factory shape shortly after — same Domain/Feature
+boundaries and the same layering rules, just without the `type`-string
+registry indirection, which added complexity with no benefit in a
+same-process SPA. If you find old references to "CommandHandler",
+"QueryHandler", `dispatch()`, or `useLedgerStore`'s `query()` method
+anywhere (comments, old branches), they describe that earlier,
+since-replaced mechanism.
+
+A third simplification removed the DI-factory layer itself: Commands and
+Queries are now the plain functions described above with *no* injected
+dependency (no `Repository`, no `createX(repo)`, no
+`business/shared/repository.ts`) — `business/store/useLedgerStore.ts`
+just calls them directly with its own `data`, and persistence, previously
+guaranteed by routing every write through the `Repository`-backed
+`mutate()`, is now guaranteed by `useLedgerStore.subscribe()` reacting to
+any `data` change instead. If you find old references to `Repository`,
+`createXCommands(repo)`, or `mutate()` as a store method (comments, old
+branches), they describe that earlier, since-replaced mechanism — see
+"Commands, Queries, and how they're wired up" above for what replaced it
+and why.
 
 A second refactor later moved the four layers from an
 Infrastructure-owns-persistence/Data-Domain-owns-schema split (`src/lib/

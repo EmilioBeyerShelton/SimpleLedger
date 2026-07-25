@@ -5,36 +5,43 @@
 // props through a tree.
 //
 // Business logic lives in `src/business/` (see ARCHITECTURE_GUIDELINES.md),
-// not here. Each Domain's mutating Commands are plain functions that need
-// one dependency injected — read/write access to the current `LedgerData`
-// — so `createXCommands(repo)` factories build them once, right here,
-// closing over the `repo` object below, and this store just spreads the
-// results into its own state so every page can call e.g.
-// `useLedgerStore(s => s.addTransaction)` exactly like before this
-// Domain split existed. Pure Queries need no such wiring — they're plain
-// functions Presentation imports directly from `@/business/<domain>` and
-// calls with data it already has (see any `queries/*.ts` file's comment).
+// not here. Every Command is a plain function — `(current: LedgerData,
+// params) => LedgerData` (or a Result type for the two that can fail) —
+// with no injected dependency: this store just reads its own `data`,
+// calls the Command, and `set()`s whatever comes back. There is no
+// `Repository` interface and no per-Domain factory anymore — an earlier
+// version of this file used dependency injection to give Commands
+// get/set access without importing Zustand directly, but since this store
+// already *is* the one and only place Commands are ever invoked from,
+// that indirection bought nothing a plain function call didn't already
+// give for free. See ARCHITECTURE_GUIDELINES.md's "Commands, Queries, and
+// how they're wired up" for the full reasoning and "History" for what
+// this replaced.
 //
 // Persistence is delegated entirely to a PersistenceAdapter (web / iOS /
 // macOS — see `@/data`). This store doesn't know or care which platform
-// it's running on. The file-linking/backup methods at the bottom
-// (`connectExisting`, `downloadBackup`, etc.) talk to that adapter
-// directly rather than through a Domain — there's no business rule in
-// "open a file picker", so wrapping them in a Command would just be
-// ceremony (see ARCHITECTURE_GUIDELINES.md's note on this).
+// it's running on. It's also the *only* file in the Business Domain
+// allowed to import from `@/data` — every value it reads from a
+// `PersistenceAdapter` is a Data Domain `PersistedLedgerData`, converted
+// via `business/shared/mappers.ts`'s `toBusinessLedgerData()` before ever
+// reaching `set()`; every value handed back to the adapter goes through
+// the reverse `toPersistedLedgerData()` first. See
+// ARCHITECTURE_GUIDELINES.md's "Layer-owned types and the mapper chain".
 //
-// This is also the *only* place the Business Domain talks to the Data
-// Domain — every value crossing that boundary goes through
-// business/shared/mappers.ts's `toBusinessLedgerData`/`toPersistedLedgerData`
-// rather than being forwarded as the Data Domain's own `PersistedLedgerData`
-// type. See ARCHITECTURE_GUIDELINES.md's "Layer-owned types and the mapper
-// chain".
+// Persistence itself is automatic, via `useLedgerStore.subscribe()` at
+// the bottom of this file — not something every action has to remember to
+// trigger. See that subscriber's own comment for what "automatic" costs
+// (it fires on every `data` change, including the initial load, not just
+// edits) and why that trade-off is fine here.
 import { create } from 'zustand';
-import type { LedgerData } from '@/business/shared/models';
-import type { Repository } from '@/business/shared/repository';
-import { createLedgerCommands } from '@/business/ledger';
-import { createBudgetingCommands } from '@/business/budgeting';
-import { createSettingsCommands } from '@/business/settings';
+import type {
+  LedgerData,
+  TransactionFormPayload,
+  AccountFormPayload
+} from '@/business/shared/models';
+import * as ledger from '@/business/ledger';
+import * as budgeting from '@/business/budgeting';
+import * as settings from '@/business/settings';
 import {
   getPersistenceAdapter,
   ensureImportFallbackAccount,
@@ -44,11 +51,7 @@ import {
 import type { PersistenceAdapter, FileLinkStatus } from '@/data';
 import { toBusinessLedgerData, toPersistedLedgerData } from '../shared/mappers';
 
-type LedgerCommands = ReturnType<typeof createLedgerCommands>;
-type BudgetingCommands = ReturnType<typeof createBudgetingCommands>;
-type SettingsCommands = ReturnType<typeof createSettingsCommands>;
-
-interface LedgerState extends LedgerCommands, BudgetingCommands, SettingsCommands {
+interface LedgerState {
   data: LedgerData | null;
   loading: boolean;
   fileStatus: FileLinkStatus;
@@ -56,11 +59,26 @@ interface LedgerState extends LedgerCommands, BudgetingCommands, SettingsCommand
 
   init: () => Promise<void>;
 
-  // Central mutation entry point — mirrors store.js's `update()`. Called
-  // by every Domain Command (via the injected `repo.setData()` below) and
-  // by the adapter-passthrough methods at the bottom of this file; never
-  // called directly from Presentation.
-  mutate: (updater: (prev: LedgerData) => LedgerData) => void;
+  addTransaction: (payload: TransactionFormPayload) => void;
+  updateTransaction: (params: ledger.UpdateTransactionParams) => void;
+  deleteTransaction: (id: number) => void;
+  saveAccount: (payload: AccountFormPayload) => { ok: boolean; error?: string };
+  deleteAccount: (id: string) => { ok: boolean; reason?: string };
+  importTransactions: (rows: ledger.ImportTransactionInput[]) => { imported: number };
+
+  addGroup: (params: budgeting.AddGroupParams) => void;
+  updateGroupBudget: (params: budgeting.UpdateGroupBudgetParams) => void;
+  deleteGroup: (id: number) => void;
+
+  setDefaultAccount: (id: string | null) => void;
+  loadDemoData: () => void;
+  clearData: () => void;
+  dismissWelcome: () => void;
+  keepDemoData: () => void;
+  setMainCurrency: (currency: string) => void;
+  setBaseAssetAccount: (id: string | null) => void;
+  recordAccountChipSelection: (accountId: string) => void;
+  setImportFallbackAccount: (id: string) => void;
 
   connectExisting: () => Promise<void>;
   connectNew: () => Promise<void>;
@@ -86,18 +104,14 @@ interface LedgerState extends LedgerCommands, BudgetingCommands, SettingsCommand
 let initPromise: Promise<void> | null = null;
 
 export const useLedgerStore = create<LedgerState>((set, get) => {
-  // The one dependency every Domain Command factory needs — see
-  // business/shared/repository.ts. `setData` routes through this store's
-  // own `mutate()` so persistence keeps working exactly as it did before
-  // the Domain split.
-  const repo: Repository = {
-    getData: () => {
-      const { data } = get();
-      if (!data) throw new Error('useLedgerStore: a Command/Query ran before init() resolved.');
-      return data;
-    },
-    setData: next => get().mutate(() => next)
-  };
+  // The only thing every action needs: apply the Command's result to
+  // state. Not exposed on `LedgerState` — it's a closure-local helper, not
+  // a store method, since Presentation has no legitimate reason to call it
+  // directly (it would bypass the Command that's supposed to compute
+  // `next` in the first place).
+  function applyUpdate(next: LedgerData) {
+    set({ data: next });
+  }
 
   return {
     data: null,
@@ -127,22 +141,42 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
       return initPromise;
     },
 
-    mutate: updater => {
-      const { data: previous, adapter } = get();
-      if (!previous) return;
-      const next = updater(previous);
-      set({ data: next });
-      const persistedNext = toPersistedLedgerData(next);
-      const persistedPrevious = toPersistedLedgerData(previous);
-      adapter?.persistLocal(persistedNext, persistedPrevious);
-      adapter?.writeLinkedFile(persistedNext).then(status => {
-        if (status) set({ fileStatus: status });
-      });
+    addTransaction: payload => applyUpdate(ledger.addTransaction(get().data!, payload)),
+    updateTransaction: params => applyUpdate(ledger.updateTransaction(get().data!, params)),
+    deleteTransaction: id => applyUpdate(ledger.deleteTransaction(get().data!, id)),
+
+    saveAccount: payload => {
+      const result = ledger.saveAccount(get().data!, payload);
+      if (result.ok) applyUpdate(result.data);
+      return result.ok ? { ok: true } : { ok: false, error: result.error };
     },
 
-    ...createLedgerCommands(repo),
-    ...createBudgetingCommands(repo),
-    ...createSettingsCommands(repo),
+    deleteAccount: id => {
+      const result = ledger.deleteAccount(get().data!, id);
+      if (result.ok) applyUpdate(result.data);
+      return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+    },
+
+    importTransactions: rows => {
+      const result = ledger.importTransactions(get().data!, rows);
+      if (result.imported > 0) applyUpdate(result.data);
+      return { imported: result.imported };
+    },
+
+    addGroup: params => applyUpdate(budgeting.addGroup(get().data!, params)),
+    updateGroupBudget: params => applyUpdate(budgeting.updateGroupBudget(get().data!, params)),
+    deleteGroup: id => applyUpdate(budgeting.deleteGroup(get().data!, id)),
+
+    setDefaultAccount: id => applyUpdate(settings.setDefaultAccount(get().data!, id)),
+    loadDemoData: () => applyUpdate(settings.loadDemoData(get().data!)),
+    clearData: () => applyUpdate(settings.clearData(get().data!)),
+    dismissWelcome: () => applyUpdate(settings.dismissWelcome(get().data!)),
+    keepDemoData: () => applyUpdate(settings.keepDemoData(get().data!)),
+    setMainCurrency: currency => applyUpdate(settings.setMainCurrency(get().data!, currency)),
+    setBaseAssetAccount: id => applyUpdate(settings.setBaseAssetAccount(get().data!, id)),
+    recordAccountChipSelection: accountId =>
+      applyUpdate(settings.recordAccountChipSelection(get().data!, accountId)),
+    setImportFallbackAccount: id => applyUpdate(settings.setImportFallbackAccount(get().data!, id)),
 
     connectExisting: async () => {
       const { adapter } = get();
@@ -194,13 +228,44 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
       if (!adapter) return { ok: false, error: 'No storage adapter available.' };
       try {
         const parsed = normalize(await adapter.uploadBackup(file));
-        get().mutate(() => toBusinessLedgerData(parsed));
+        applyUpdate(toBusinessLedgerData(parsed));
         return { ok: true };
       } catch (err: any) {
         return { ok: false, error: err.message || 'Could not read that file.' };
       }
     }
   };
+});
+
+// Automatic persistence. This is what replaces the old Repository-driven
+// `mutate()` as the single "you can't forget to persist a change" choke
+// point — instead of every Command's result being funneled through a
+// custom `setData` that happened to also persist, this is Zustand's own
+// `subscribe()`, reacting to *any* change to `data` regardless of which
+// action caused it.
+//
+// Trade-off worth being explicit about: `subscribe` can't tell "this is an
+// edit from a Command" apart from "this is a fresh load from init()/
+// connectExisting()/connectNew()/reconnect()" the way the old code's
+// explicit mutate()-only-from-Commands design could. So this fires once
+// extra, harmlessly, right after `init()`'s very first load — persisting
+// data back that was just read from that same local store a moment
+// earlier. Concretely: `previous` is `undefined` on that first fire (see
+// `prevState.data` below), which per rule #10 falls back to a full
+// wipe-then-reinsert of every table — a redundant write of unchanged data,
+// once, at every app launch. For a personal-finance-scale dataset this is
+// imperceptible, and it's a better trade than reintroducing a "was this
+// set() call a real edit?" flag just to special-case it away — see
+// ARCHITECTURE_GUIDELINES.md's "Commands, Queries, and how they're wired
+// up" for the full reasoning.
+useLedgerStore.subscribe((state, prevState) => {
+  if (!state.data || !state.adapter || state.data === prevState.data) return;
+  const persistedNext = toPersistedLedgerData(state.data);
+  const persistedPrevious = prevState.data ? toPersistedLedgerData(prevState.data) : undefined;
+  state.adapter.persistLocal(persistedNext, persistedPrevious);
+  state.adapter.writeLinkedFile(persistedNext).then(status => {
+    if (status) useLedgerStore.setState({ fileStatus: status });
+  });
 });
 
 // Exported for tests / the empty-state fallback in App.tsx. Business's own

@@ -1,8 +1,5 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
-export function createSetDefaultAccount(repo: Repository) {
-  return function setDefaultAccount(id: string | null): void {
-    const data = repo.getData();
-    repo.setData({ ...data, settings: { ...data.settings, defaultAccountId: id } });
-  };
+export function setDefaultAccount(current: LedgerData, id: string | null): LedgerData {
+  return { ...current, settings: { ...current.settings, defaultAccountId: id } };
 }

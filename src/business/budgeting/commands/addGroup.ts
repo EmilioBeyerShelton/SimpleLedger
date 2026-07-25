@@ -1,4 +1,4 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 import { nextId } from '@/business/shared/nextId';
 
 export interface AddGroupParams {
@@ -7,12 +7,12 @@ export interface AddGroupParams {
   budget: number | null;
 }
 
-export function createAddGroup(repo: Repository) {
-  return function addGroup({ name, members, budget }: AddGroupParams): void {
-    const data = repo.getData();
-    repo.setData({
-      ...data,
-      groups: [...data.groups, { id: nextId(data.groups), name, members, budget }]
-    });
+export function addGroup(
+  current: LedgerData,
+  { name, members, budget }: AddGroupParams
+): LedgerData {
+  return {
+    ...current,
+    groups: [...current.groups, { id: nextId(current.groups), name, members, budget }]
   };
 }

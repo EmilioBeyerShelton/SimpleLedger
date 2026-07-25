@@ -3,11 +3,8 @@
 // AccountPicker (existing accounts only, plus a saveAccount-backed "add
 // new" flow, same as TransactionForm.tsx), not a free-text path picker,
 // since transactions.to/from actually get written against this id.
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
-export function createSetImportFallbackAccount(repo: Repository) {
-  return function setImportFallbackAccount(id: string): void {
-    const data = repo.getData();
-    repo.setData({ ...data, settings: { ...data.settings, importFallbackAccountId: id } });
-  };
+export function setImportFallbackAccount(current: LedgerData, id: string): LedgerData {
+  return { ...current, settings: { ...current.settings, importFallbackAccountId: id } };
 }

@@ -1,8 +1,5 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
-export function createSetMainCurrency(repo: Repository) {
-  return function setMainCurrency(currency: string): void {
-    const data = repo.getData();
-    repo.setData({ ...data, settings: { ...data.settings, mainCurrency: currency } });
-  };
+export function setMainCurrency(current: LedgerData, currency: string): LedgerData {
+  return { ...current, settings: { ...current.settings, mainCurrency: currency } };
 }

@@ -62,12 +62,17 @@ or `@/infrastructure` directly; Business must not import from
    `commands/`/`queries/`. Queries are pure (no store involvement —
    Presentation imports them directly from `@/business/<domain>` and calls
    them with data it already has, e.g. `getAccountBalance({ accountId,
-   transactions: data.transactions })`). Commands need persistence, so
-   they're the one place this app uses dependency injection: each exports
-   `createX(repo)`, and `useLedgerStore.ts` calls that factory once and
-   exposes the result as an ordinary store method (`useLedgerStore(s =>
-   s.addTransaction)`) — never call a Command's factory directly from a
-   page. The one documented exception: pure, state-free input-shaping
+   transactions: data.transactions })`). Commands are plain functions too
+   — `(current: LedgerData, params) => LedgerData` (or a Result type for
+   the two that can fail) — with no injected dependency; `useLedgerStore.ts`
+   is the only caller, reading its own `data`, calling the Command, and
+   `set()`ing whatever comes back, exposed as an ordinary store method
+   (`useLedgerStore(s => s.addTransaction)`) — never call a Command
+   directly from a page. Persistence isn't threaded through each Command by
+   hand: `useLedgerStore.ts` registers a single `useLedgerStore.subscribe()`
+   callback once, after `create()`, that reacts to any change to `data` and
+   persists it (see rule #10). The one documented exception: pure,
+   state-free input-shaping
    helpers a component uses while composing a Command's payload (e.g.
    `normalizeAccountId`) may be imported directly — see
    `ARCHITECTURE_GUIDELINES.md`'s note on this. Trivial formatting/lookup
@@ -134,20 +139,27 @@ or `@/infrastructure` directly; Business must not import from
     `INSERT`/`UPDATE`/`DELETE`s the rows that actually changed (see
     `src/infrastructure/db/diff.ts` + `ledgerRepository.ts`) — both `data`
     and `previous` here are the Data Domain's `PersistedLedgerData`;
-    `useLedgerStore.ts`'s `mutate()` always has the in-memory business
-    `LedgerData` `previous` state on hand, converts both it and the next
-    state through `toPersistedLedgerData()` (rule #2), and passes the pair
-    through `PersistenceAdapter.persistLocal(data, previous)`. Omitting
-    `previous` (linked-file mirrors, manual backup/restore, connecting to
-    a different database — anywhere the *entire* dataset is being
-    replaced, not edited) falls back to the old wipe-then-reinsert
-    strategy, which is still correct there. Commands themselves
+    `useLedgerStore.ts`'s `subscribe()` callback gets the in-memory business
+    `LedgerData` `previous` state for free as its `prevState.data` argument
+    (Zustand hands every subscriber the state right before the update),
+    converts both it and the next state through `toPersistedLedgerData()`
+    (rule #2), and passes the pair through
+    `PersistenceAdapter.persistLocal(data, previous)`. Omitting `previous`
+    (linked-file mirrors, manual backup/restore, connecting to a different
+    database — anywhere the *entire* dataset is being replaced, not edited)
+    falls back to the old wipe-then-reinsert strategy, which is still
+    correct there. One consequence of persistence being driven by
+    `subscribe()` rather than by each Command explicitly: it can't tell "a
+    real edit" apart from "a fresh load," so it also fires once, harmlessly,
+    right after the very first `init()` load, with `previous` undefined —
+    a redundant full wipe-then-reinsert of already-identical data, once per
+    app launch. See `useLedgerStore.ts`'s own comment above the
+    `subscribe()` call for the full reasoning. Commands themselves
     (`src/business/<domain>/commands/`) are unaffected by any of this —
-    they still just compute the next whole business `LedgerData` tree and
-    call `repo.setData(next)`; the diffing happens entirely inside
-    `src/infrastructure/db/`, and the Persisted/Business conversion happens
-    entirely inside the store — neither is a `src/business/<domain>`
-    concern.
+    they still just compute and return the next whole business `LedgerData`
+    tree; the diffing happens entirely inside `src/infrastructure/db/`, and
+    the Persisted/Business conversion happens entirely inside the store —
+    neither is a `src/business/<domain>` concern.
 11. **Manual backup/restore (`downloadBackup`/`uploadBackup`) produces and
     consumes raw `.sqlite3` files, on every platform, matching the
     live/linked stores.** Don't make backups go back to JSON. `uploadBackup()`
@@ -180,23 +192,30 @@ Follow `ARCHITECTURE_GUIDELINES.md`'s Domain/Feature shape — see
 2. Pick the owning Domain (`ledger`, `budgeting`, `reporting`, `settings`
    — or a new one, added to this list). Decide Command or Query: does it
    mutate `LedgerData`? Add a file under that Domain's `commands/`,
-   exporting `createX(repo: Repository)` (params interface defined in the
-   same file), using `rules/` for any validation (add new ones there if
-   the logic doesn't exist yet). Read-only? Add a plain function under
-   `queries/` instead — no factory, no injected dependency, just the data
-   it needs as an explicit parameter. Either way, wire it into that
-   Domain's `index.ts` (commands go through `createXCommands(repo)`;
-   queries are just re-exported).
-3. Never add a new method to `useLedgerStore.ts` by hand — Commands reach
-   the store automatically via the `createXCommands(repo)` spread in
-   `create()`. The store only grows new methods for genuine
+   exporting a plain function `(current: LedgerData, params) => LedgerData`
+   (or a Result type if it can fail; params interface defined in the same
+   file), using `rules/` for any validation (add new ones there if the
+   logic doesn't exist yet). Read-only? Add a plain function under
+   `queries/` instead — same shape, just no `current` mutation, no
+   injected dependency, just the data it needs as an explicit parameter.
+   Either way, wire it into that Domain's `index.ts` by re-exporting the
+   function (and its param/result types) directly — no factory, nothing
+   else to wire up.
+3. Never add persistence logic to a new Command — `useLedgerStore.ts`'s
+   action wraps your Command in `applyUpdate(yourCommand(get().data!,
+   params))`, and the store-wide `useLedgerStore.subscribe()` callback
+   (registered once, after `create()`) picks up the resulting `data` change
+   and persists it automatically. Do add the new action itself to
+   `useLedgerStore.ts` by hand (there's no factory to spread it in for
+   you) — a one-line closure calling your Command, matching the existing
+   actions' shape. The store only grows methods beyond that for genuine
    `PersistenceAdapter` passthroughs (file linking, backup), same as
    `connectExisting`/`downloadBackup` today.
 4. Build the UI in `src/presentation/pages/` or `components/`, using
    existing `ui/` primitives before adding new ones. Presentation calls a
    Command via `useLedgerStore(s => s.theCommand)` and a Query by importing
    it directly from `@/business/<domain>` — it doesn't reach into a
-   Domain's `rules/` or construct a `Repository` itself, and it never
+   Domain's `rules/` or call a Command directly itself, and it never
    imports from `@/data` or `@/infrastructure` directly (rule #2).
 5. Update `ARCHITECTURE.md` and/or `ARCHITECTURE_GUIDELINES.md` if you
    changed the shape of something documented there (data shape,

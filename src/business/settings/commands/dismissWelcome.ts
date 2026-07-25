@@ -1,8 +1,5 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
-export function createDismissWelcome(repo: Repository) {
-  return function dismissWelcome(): void {
-    const data = repo.getData();
-    repo.setData({ ...data, settings: { ...data.settings, hasSeenWelcome: true } });
-  };
+export function dismissWelcome(current: LedgerData): LedgerData {
+  return { ...current, settings: { ...current.settings, hasSeenWelcome: true } };
 }

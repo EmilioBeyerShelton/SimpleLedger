@@ -91,18 +91,20 @@ portToReact/
         electronBridge.d.ts          types for window.electronLedger
     business/                Business Domain — see ARCHITECTURE_GUIDELINES.md
       shared/                  models.ts (the cross-Domain LedgerData Model), mappers.ts
-                                (Data <-> Business conversion), repository.ts (the Repository DI
-                                shape), nextId.ts
+                                (Data <-> Business conversion), nextId.ts
       store/
-        useLedgerStore.ts        Zustand store — state + every Domain's Commands (wired up once via
-                                 createXCommands(repo) factories), talks only to PersistenceAdapter
-                                 (see "State management" below), and is the only file that imports
+        useLedgerStore.ts        Zustand store — state + every Domain's Commands, called directly as
+                                 plain functions (no DI, no factories), talks only to PersistenceAdapter
+                                 (see "State management" below), persists automatically via
+                                 useLedgerStore.subscribe(), and is the only file that imports
                                  `@/data` directly
       ledger/, budgeting/, reporting/, settings/
         rules/                    Domain-internal predicates — never imported by Presentation
-        commands/<name>.ts         mutations: createX(repo) factory, params typed in the same file
+        commands/<name>.ts         mutations: plain function `(current: LedgerData, params) => LedgerData`
+                                    (or a Result type for the two that can fail), params typed in the same file
         queries/<name>.ts          pure reads: plain function, params typed in the same file
-        index.ts                   the Domain's public surface: createXCommands(repo) + re-exported queries
+        index.ts                   the Domain's public surface: re-exports every Command and Query
+                                    function directly — no factory, nothing to wire up
     presentation/            Presentation layer — see ARCHITECTURE_GUIDELINES.md
       components/
         ui/                    shadcn/ui primitives (button, input, dialog, select, navigation-menu, ...)
@@ -125,19 +127,21 @@ groupTransactions, settings) plus `fileStatus` and a reference to the
 active `PersistenceAdapter`.
 
 Business logic no longer lives in this store (see
-`ARCHITECTURE_GUIDELINES.md`) — it's just wiring now. At creation time it
-builds one `repo` object (`{ getData, setData }`) and calls each Domain's
-`createXCommands(repo)` factory once, spreading the resulting functions
-(`addTransaction`, `saveAccount`, `addGroup`, ...) straight into its own
-state, so pages call them exactly like any other Zustand action:
-`useLedgerStore(s => s.addTransaction)`. Every mutation still goes through
-`mutate()`, which mirrors the original `store.js`'s `update()`:
+`ARCHITECTURE_GUIDELINES.md`) — it's just wiring now. Each action is a
+thin closure that reads `get().data`, calls the matching Domain's plain
+Command function (`ledger.addTransaction`, `budgeting.addGroup`, ...),
+and `set()`s whatever comes back — no injected `Repository`, no
+per-Domain factory. Pages call these exactly like any other Zustand
+action: `useLedgerStore(s => s.addTransaction)`. Persistence is no longer
+threaded through each action by hand; instead, a single
+`useLedgerStore.subscribe((state, prevState) => {...})` registered once
+after `create()` reacts to *any* change to `state.data`:
 
-1. Compute the next state (now inside the Domain's Command function,
-   which calls `repo.setData(next)` — that call is what triggers the
-   steps below).
-2. `set()` it (React re-renders).
-3. Fire-and-forget `persistLocal()` (always-on store) and
+1. Compute the next state (inside the Domain's Command function, which
+   just returns it — no side effect of its own).
+2. The action's `set({ data: next })` (React re-renders).
+3. The `subscribe()` callback fires because `data` changed, and
+   fire-and-forgets `persistLocal()` (always-on store) and
    `writeLinkedFile()` (only if a file is linked) through the adapter.
 
 This store is also the **only** file in the Business Domain allowed to
@@ -154,10 +158,10 @@ both layers.
 
 Reads work differently: a Query is a plain function with no dependency on
 the store at all (see `ARCHITECTURE_GUIDELINES.md`'s "Commands, Queries,
-and dependency injection"), so pages import it directly from
+and how they're wired up"), so pages import it directly from
 `@/business/<domain>` and call it with the relevant slice of `data` —
 e.g. `getAccountBalance({ accountId, transactions: data.transactions })`
-in `AccountsPage.tsx`. No store method, no `mutate()` involved.
+in `AccountsPage.tsx`. No store method, no `set()` involved.
 
 Pages select just the slice/actions they need
 (`useLedgerStore(s => s.data)`), so unrelated state changes don't cause
@@ -204,7 +208,7 @@ every source of data, live store and backups alike. The trade-off is that
 `.sqlite3` backups aren't human-readable/diffable the way JSON was;
 that's an accepted cost. `uploadBackup()` still always returns a plain
 `PersistedLedgerData`-shaped object that gets run through `normalize()`,
-so the Zustand store's `mutate()`/`persistLocal()` path doesn't know or
+so the Zustand store's `subscribe()`/`persistLocal()` path doesn't know or
 care that the file it read was SQLite rather than JSON.
 
 ### Schema (`src/infrastructure/db/drizzleSchema.ts`) + migrations (`./drizzle/`)
@@ -270,9 +274,10 @@ platform gets the migration list into that shared runner.
 `previous` `DbLedgerData` against the `next` one
 (`src/infrastructure/db/diff.ts`) and only `INSERT`/`UPDATE`/`DELETE`s the
 rows that actually changed, inside one transaction —
-`business/store/useLedgerStore.ts`'s `mutate()` always has `previous` on
-hand (it's the store's own state right before the update, converted
-through `toPersistedLedgerData()`) and passes it through
+`business/store/useLedgerStore.ts`'s `subscribe()` callback gets `previous`
+for free as its `prevState.data` argument (Zustand hands every subscriber
+the state right before the update), converts it through
+`toPersistedLedgerData()`, and passes it through
 `PersistenceAdapter.persistLocal(data, previous)`. Splits (which have no
 id of their own) are re-synced per-group-transaction rather than diffed
 row-by-row — simple and correct given how few rows that ever is. Anywhere

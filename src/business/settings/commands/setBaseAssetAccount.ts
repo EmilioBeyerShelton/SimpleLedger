@@ -1,8 +1,5 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
-export function createSetBaseAssetAccount(repo: Repository) {
-  return function setBaseAssetAccount(id: string | null): void {
-    const data = repo.getData();
-    repo.setData({ ...data, settings: { ...data.settings, baseAssetAccountId: id } });
-  };
+export function setBaseAssetAccount(current: LedgerData, id: string | null): LedgerData {
+  return { ...current, settings: { ...current.settings, baseAssetAccountId: id } };
 }

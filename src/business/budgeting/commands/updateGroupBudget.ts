@@ -1,4 +1,4 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
 export interface UpdateGroupBudgetParams {
   id: number;
@@ -8,10 +8,10 @@ export interface UpdateGroupBudgetParams {
   raw: string;
 }
 
-export function createUpdateGroupBudget(repo: Repository) {
-  return function updateGroupBudget({ id, raw }: UpdateGroupBudgetParams): void {
-    const data = repo.getData();
-    const budget = raw.trim() && !Number.isNaN(Number(raw)) ? Number(raw) : null;
-    repo.setData({ ...data, groups: data.groups.map(g => (g.id === id ? { ...g, budget } : g)) });
-  };
+export function updateGroupBudget(
+  current: LedgerData,
+  { id, raw }: UpdateGroupBudgetParams
+): LedgerData {
+  const budget = raw.trim() && !Number.isNaN(Number(raw)) ? Number(raw) : null;
+  return { ...current, groups: current.groups.map(g => (g.id === id ? { ...g, budget } : g)) };
 }

@@ -1,32 +1,23 @@
-// Public surface of the `ledger` Domain. `createLedgerCommands(repo)` is
-// the one factory Presentation-adjacent code (useLedgerStore) calls, once,
-// injecting the Repository — see ../shared/repository.ts and each
-// commands/*.ts file for why mutations need that dependency and queries
-// don't. Everything under rules/ stays internal to the Domain.
-import type { Repository } from '@/business/shared/repository';
+// Public surface of the `ledger` Domain. Every Command below is a plain
+// function — `(current: LedgerData, params) => LedgerData` (or a Result
+// type for the two that can fail) — with no injected dependency at all.
+// business/store/useLedgerStore.ts is the only caller: it reads its own
+// `data`, calls the Command, and `set()`s whatever comes back. Everything
+// under rules/ stays internal to the Domain.
 export { DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID } from '@/data';
-import { createAddTransaction } from './commands/addTransaction';
-import { createUpdateTransaction } from './commands/updateTransaction';
-import { createDeleteTransaction } from './commands/deleteTransaction';
-import { createSaveAccount } from './commands/saveAccount';
-import { createDeleteAccount } from './commands/deleteAccount';
-import { createImportTransactions } from './commands/importTransactions';
-
-export function createLedgerCommands(repo: Repository) {
-  return {
-    addTransaction: createAddTransaction(repo),
-    updateTransaction: createUpdateTransaction(repo),
-    deleteTransaction: createDeleteTransaction(repo),
-    saveAccount: createSaveAccount(repo),
-    deleteAccount: createDeleteAccount(repo),
-    importTransactions: createImportTransactions(repo)
-  };
-}
-
+export { addTransaction } from './commands/addTransaction';
+export { updateTransaction } from './commands/updateTransaction';
 export type { UpdateTransactionParams } from './commands/updateTransaction';
+export { deleteTransaction } from './commands/deleteTransaction';
+export { saveAccount } from './commands/saveAccount';
 export type { SaveAccountResult } from './commands/saveAccount';
+export { deleteAccount } from './commands/deleteAccount';
 export type { DeleteAccountResult } from './commands/deleteAccount';
-export type { ImportTransactionInput } from './commands/importTransactions';
+export { importTransactions } from './commands/importTransactions';
+export type {
+  ImportTransactionInput,
+  ImportTransactionsResult
+} from './commands/importTransactions';
 
 // Pure queries — no Repository needed, called directly by Presentation
 // with data it already has (see each file's own comment).

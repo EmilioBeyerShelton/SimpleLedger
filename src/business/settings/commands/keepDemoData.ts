@@ -1,8 +1,5 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 
-export function createKeepDemoData(repo: Repository) {
-  return function keepDemoData(): void {
-    const data = repo.getData();
-    repo.setData({ ...data, settings: { ...data.settings, isDemoData: false } });
-  };
+export function keepDemoData(current: LedgerData): LedgerData {
+  return { ...current, settings: { ...current.settings, isDemoData: false } };
 }

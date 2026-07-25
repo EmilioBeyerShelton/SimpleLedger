@@ -1,30 +1,26 @@
-import type { Repository } from '@/business/shared/repository';
+import type { LedgerData } from '@/business/shared/models';
 import { isAccountInUse } from '../rules/accountInUseRule';
 
-export interface DeleteAccountResult {
-  ok: boolean;
-  reason?: string;
-}
+export type DeleteAccountResult = { ok: true; data: LedgerData } | { ok: false; reason: string };
 
-export function createDeleteAccount(repo: Repository) {
-  return function deleteAccount(id: string): DeleteAccountResult {
-    const data = repo.getData();
-    if (isAccountInUse(data.transactions, id)) {
-      return {
-        ok: false,
-        reason: 'This account is used by one or more expenses — reassign or delete those first.'
-      };
-    }
+export function deleteAccount(current: LedgerData, id: string): DeleteAccountResult {
+  if (isAccountInUse(current.transactions, id)) {
+    return {
+      ok: false,
+      reason: 'This account is used by one or more expenses — reassign or delete those first.'
+    };
+  }
 
-    repo.setData({
-      ...data,
-      accounts: data.accounts.filter(a => a.id !== id),
+  return {
+    ok: true,
+    data: {
+      ...current,
+      accounts: current.accounts.filter(a => a.id !== id),
       settings: {
-        ...data.settings,
+        ...current.settings,
         defaultAccountId:
-          data.settings.defaultAccountId === id ? null : data.settings.defaultAccountId
+          current.settings.defaultAccountId === id ? null : current.settings.defaultAccountId
       }
-    });
-    return { ok: true };
+    }
   };
 }

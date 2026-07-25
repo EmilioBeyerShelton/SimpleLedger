@@ -1,16 +1,15 @@
 // Command for the `ledger` Domain: the write step of CSV import, once the
 // user has confirmed the preview table built by
 // ../queries/importPreview.ts. Every account id on every row is expected
-// to already exist in `data.accounts` by the time this runs — mapped
+// to already exist in `current.accounts` by the time this runs — mapped
 // accounts were matched against the existing list, classified accounts
 // come from suggestToAccount (which only ever returns an id it's already
 // seen on a real transaction), and the fallback account is guaranteed to
-// exist by ensureImportFallbackAccount (see lib/db/mapping.ts) before the
+// exist by ensureImportFallbackAccount (see data/dataGuards.ts) before the
 // page ever loads. So unlike addTransaction.ts, this Command doesn't need
 // to validate or create accounts — ImportTransactionsPage's preview step
 // is where a bad row gets caught, not here.
-import type { Repository } from '@/business/shared/repository';
-import type { Transaction } from '@/business/shared/models';
+import type { LedgerData, Transaction } from '@/business/shared/models';
 import { nextId } from '@/business/shared/nextId';
 
 export interface ImportTransactionInput {
@@ -28,24 +27,31 @@ export interface ImportTransactionInput {
   flagged: boolean;
 }
 
-export function createImportTransactions(repo: Repository) {
-  return function importTransactions(rows: ImportTransactionInput[]): { imported: number } {
-    if (!rows.length) return { imported: 0 };
+export interface ImportTransactionsResult {
+  data: LedgerData;
+  imported: number;
+}
 
-    const data = repo.getData();
-    let id = nextId(data.transactions);
-    const newTransactions: Transaction[] = rows.map(r => ({
-      id: id++,
-      date: r.date,
-      title: r.title,
-      amount: r.amount,
-      from: r.from,
-      to: r.to,
-      tags: ['imported'],
-      status: r.flagged ? 'flagged' : undefined
-    }));
+export function importTransactions(
+  current: LedgerData,
+  rows: ImportTransactionInput[]
+): ImportTransactionsResult {
+  if (!rows.length) return { data: current, imported: 0 };
 
-    repo.setData({ ...data, transactions: [...data.transactions, ...newTransactions] });
-    return { imported: newTransactions.length };
+  let id = nextId(current.transactions);
+  const newTransactions: Transaction[] = rows.map(r => ({
+    id: id++,
+    date: r.date,
+    title: r.title,
+    amount: r.amount,
+    from: r.from,
+    to: r.to,
+    tags: ['imported'],
+    status: r.flagged ? 'flagged' : undefined
+  }));
+
+  return {
+    data: { ...current, transactions: [...current.transactions, ...newTransactions] },
+    imported: newTransactions.length
   };
 }
