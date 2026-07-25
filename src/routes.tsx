@@ -5,6 +5,7 @@ import ReportPage from '@/pages/ReportPage';
 import AccountsPage from '@/pages/AccountsPage';
 import BudgetsPage from '@/pages/BudgetsPage';
 import SettingsPage from '@/pages/SettingsPage';
+import ImportTransactionsPage from '@/pages/ImportTransactionsPage';
 
 // HashRouter-backed routes (createHashRouter, not BrowserRouter): the app
 // is loaded from a static file:// bundle on both Electron and Capacitor's
@@ -20,7 +21,8 @@ export const router = createHashRouter([
       { path: 'report', element: <ReportPage /> },
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'budgets', element: <BudgetsPage /> },
-      { path: 'settings', element: <SettingsPage /> }
+      { path: 'settings', element: <SettingsPage /> },
+      { path: 'import', element: <ImportTransactionsPage /> }
     ]
   }
 ]);

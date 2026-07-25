@@ -269,6 +269,14 @@ export default function TransactionsPage() {
                               </Badge>
                             </>
                           )}
+                          {t.status === 'flagged' && (
+                            <>
+                              {' '}
+                              <Badge variant="destructive" className="ml-1 align-middle">
+                                Flagged
+                              </Badge>
+                            </>
+                          )}
                         </div>
                       </div>
                       <div

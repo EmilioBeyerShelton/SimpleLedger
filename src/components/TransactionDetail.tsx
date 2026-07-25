@@ -51,6 +51,9 @@ export function TransactionDetail({
         >
           {formatAmount(signed, settings.mainCurrency)}
         </div>
+        {transaction.status === 'flagged' && (
+          <Badge variant="destructive">Flagged as possible duplicate</Badge>
+        )}
       </div>
 
       <div className="flex flex-row justify-center gap-3 text-sm">

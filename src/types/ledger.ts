@@ -10,6 +10,12 @@ export interface Account {
   title: string;
 }
 
+/** Only value in use today is 'flagged' (a likely-duplicate transaction
+ * from a CSV import, kept in the ledger but marked for review) — kept as a
+ * narrow union rather than a bare `string` so a typo can't silently create
+ * a status nothing ever checks for. Absent/undefined means "normal". */
+export type TransactionStatus = 'flagged';
+
 export interface Transaction {
   id: number;
   /** ISO date string, YYYY-MM-DD. */
@@ -26,6 +32,12 @@ export interface Transaction {
    * as TEXT in SQLite (see lib/db/schema.ts), same as everywhere else this
    * object travels (JSON over the Electron IPC boundary, JSON backups). */
   photo?: string | null;
+  /** Free-form labels, e.g. ['imported'] for CSV-imported transactions.
+   * Optional/backfillable — undefined/[] means no tags. */
+  tags?: string[];
+  /** See TransactionStatus. Optional/backfillable — undefined means
+   * "normal", not "unknown". */
+  status?: TransactionStatus;
 }
 
 export interface Group {
@@ -79,6 +91,14 @@ export interface Settings {
    * simply never been picked yet, equivalent to a count of 0. Drives the
    * chips' display order (most-selected first). */
   accountChipCounts?: Record<string, number>;
+  /** Account new CSV-imported transactions land on when no "to account"
+   * column is mapped and the title classifier (see
+   * @/domains/ledger's suggestToAccount) can't confidently guess one.
+   * Optional/backfillable — defaultData()/normalize() always resolve this
+   * to 'expenses.imported_expense' and guarantee that account exists, so
+   * every reader can treat it as "always a valid account id" in practice,
+   * but the type stays optional since older exports won't have the key. */
+  importFallbackAccountId?: string;
 }
 
 export interface LedgerData {

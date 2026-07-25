@@ -9,6 +9,7 @@ import { createUpdateTransaction } from './commands/updateTransaction';
 import { createDeleteTransaction } from './commands/deleteTransaction';
 import { createSaveAccount } from './commands/saveAccount';
 import { createDeleteAccount } from './commands/deleteAccount';
+import { createImportTransactions } from './commands/importTransactions';
 
 export function createLedgerCommands(repo: Repository) {
   return {
@@ -16,13 +17,15 @@ export function createLedgerCommands(repo: Repository) {
     updateTransaction: createUpdateTransaction(repo),
     deleteTransaction: createDeleteTransaction(repo),
     saveAccount: createSaveAccount(repo),
-    deleteAccount: createDeleteAccount(repo)
+    deleteAccount: createDeleteAccount(repo),
+    importTransactions: createImportTransactions(repo)
   };
 }
 
 export type { UpdateTransactionParams } from './commands/updateTransaction';
 export type { SaveAccountResult } from './commands/saveAccount';
 export type { DeleteAccountResult } from './commands/deleteAccount';
+export type { ImportTransactionInput } from './commands/importTransactions';
 
 // Pure queries — no Repository needed, called directly by Presentation
 // with data it already has (see each file's own comment).
@@ -40,5 +43,14 @@ export { getSignedAmount } from './queries/transactionSign';
 export type { GetSignedAmountParams } from './queries/transactionSign';
 export { getAssetAccountChips } from './queries/assetAccountChips';
 export type { GetAssetAccountChipsParams } from './queries/assetAccountChips';
+export { isLikelyDuplicate } from './queries/duplicateDetection';
+export type { IsLikelyDuplicateParams } from './queries/duplicateDetection';
+export { buildImportPreview } from './queries/importPreview';
+export type {
+  ImportColumnMapping,
+  ImportPreviewRow,
+  ToAccountSource,
+  BuildImportPreviewParams
+} from './queries/importPreview';
 
 export type { Account, Transaction, TransactionFormPayload, AccountFormPayload } from './models';

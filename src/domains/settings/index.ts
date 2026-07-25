@@ -9,6 +9,7 @@ import { createKeepDemoData } from './commands/keepDemoData';
 import { createSetMainCurrency } from './commands/setMainCurrency';
 import { createSetBaseAssetAccount } from './commands/setBaseAssetAccount';
 import { createRecordAccountChipSelection } from './commands/recordAccountChipSelection';
+import { createSetImportFallbackAccount } from './commands/setImportFallbackAccount';
 
 export function createSettingsCommands(repo: Repository) {
   return {
@@ -19,6 +20,7 @@ export function createSettingsCommands(repo: Repository) {
     keepDemoData: createKeepDemoData(repo),
     setMainCurrency: createSetMainCurrency(repo),
     setBaseAssetAccount: createSetBaseAssetAccount(repo),
-    recordAccountChipSelection: createRecordAccountChipSelection(repo)
+    recordAccountChipSelection: createRecordAccountChipSelection(repo),
+    setImportFallbackAccount: createSetImportFallbackAccount(repo)
   };
 }

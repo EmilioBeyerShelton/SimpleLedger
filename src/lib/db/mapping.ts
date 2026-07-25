@@ -4,6 +4,8 @@
 // shapes instead of the nested LedgerData tree).
 import type { LedgerData, Account, Transaction, Group, GroupTransaction } from '@/types/ledger';
 
+export const DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID = 'expenses.imported_expense';
+
 export interface AccountRow {
   id: string;
   title: string;
@@ -16,6 +18,8 @@ export interface TransactionRow {
   from_account: string;
   to_account: string;
   photo: string | null;
+  tags: string | null;
+  status: string | null;
 }
 export interface GroupRow {
   id: number;
@@ -54,7 +58,9 @@ export function transactionsToRows(transactions: Transaction[]): TransactionRow[
     amount: t.amount,
     from_account: t.from,
     to_account: t.to,
-    photo: t.photo ?? null
+    photo: t.photo ?? null,
+    tags: t.tags && t.tags.length ? JSON.stringify(t.tags) : null,
+    status: t.status ?? null
   }));
 }
 
@@ -66,8 +72,22 @@ export function rowsToTransactions(rows: TransactionRow[]): Transaction[] {
     amount: r.amount,
     from: r.from_account,
     to: r.to_account,
-    photo: r.photo ?? null
+    photo: r.photo ?? null,
+    tags: safeParseTags(r.tags),
+    status: r.status === 'flagged' ? 'flagged' : undefined
   }));
+}
+
+function safeParseTags(raw: string | null): string[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    const tags = parsed.map(String).filter(Boolean);
+    return tags.length ? tags : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function groupsToRows(groups: Group[]): GroupRow[] {
@@ -137,7 +157,8 @@ export function settingsToRows(settings: LedgerData['settings']): SettingRow[] {
     { key: 'isDemoData', value: settings.isDemoData ? '1' : '0' },
     { key: 'mainCurrency', value: settings.mainCurrency },
     { key: 'baseAssetAccountId', value: settings.baseAssetAccountId },
-    { key: 'accountChipCounts', value: JSON.stringify(settings.accountChipCounts ?? {}) }
+    { key: 'accountChipCounts', value: JSON.stringify(settings.accountChipCounts ?? {}) },
+    { key: 'importFallbackAccountId', value: settings.importFallbackAccountId ?? null }
   ];
 }
 
@@ -172,6 +193,46 @@ export function rowsToSettings(rows: SettingRow[]): LedgerData['settings'] {
     isDemoData: byKey.get('isDemoData') === '1',
     mainCurrency: byKey.get('mainCurrency') || '€',
     baseAssetAccountId: byKey.get('baseAssetAccountId') ?? null,
-    accountChipCounts: safeParseAccountChipCounts(byKey.get('accountChipCounts') ?? undefined)
+    accountChipCounts: safeParseAccountChipCounts(byKey.get('accountChipCounts') ?? undefined),
+    importFallbackAccountId:
+      byKey.get('importFallbackAccountId') || DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID
+  };
+}
+
+// Last path segment, title-cased, as a display name for an account this
+// module has to conjure up on someone's behalf — see
+// ensureImportFallbackAccount below. E.g. "expenses.imported_expense" ->
+// "Imported expense".
+function titleFromPathSegment(path: string): string {
+  const last = path.split('.').pop() || path;
+  const words = last.split('_').filter(Boolean);
+  if (!words.length) return 'Imported';
+  return words.map((w, i) => (i === 0 ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
+}
+
+// The CSV-import feature (src/domains/ledger/commands/importTransactions.ts)
+// writes real transactions.to/from references to
+// settings.importFallbackAccountId, so it has to actually exist as an
+// Account — every other reader (AccountPicker, balance queries, ...)
+// assumes an id it sees on a transaction is also in `accounts`. A brand
+// new database gets it from defaultData() in lib/persistence/normalize.ts;
+// this is the equivalent guarantee for every *other* read path (a
+// database that predates this feature, restored backups, etc.) — called
+// from ledgerRepository.ts's readLedgerData() and (with its own JS copy,
+// see electron/main.cjs) from readLedgerDataFromDb(), plus
+// lib/persistence/normalize.ts's normalize() for the JSON-backup-restore
+// path, so every adapter ends up with the same guarantee regardless of
+// which of those three read paths it went through.
+export function ensureImportFallbackAccount(data: LedgerData): LedgerData {
+  const id = data.settings.importFallbackAccountId || DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID;
+  if (data.accounts.some(a => a.id === id)) {
+    return data.settings.importFallbackAccountId === id
+      ? data
+      : { ...data, settings: { ...data.settings, importFallbackAccountId: id } };
+  }
+  return {
+    ...data,
+    accounts: [...data.accounts, { id, title: titleFromPathSegment(id) }],
+    settings: { ...data.settings, importFallbackAccountId: id }
   };
 }

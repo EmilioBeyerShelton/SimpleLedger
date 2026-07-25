@@ -18,14 +18,20 @@
 //    place per-row amounts genuinely benefit from it.
 //  - `settings` is a single-row key/value table so the shape can grow
 //    (today it holds `defaultAccountId`, `hasSeenWelcome`, `isDemoData`,
-//    `mainCurrency`, `baseAssetAccountId`, `accountChipCounts` — the last
-//    one a JSON-text-encoded map, same trick as `groups.members` below)
-//    without a migration.
+//    `mainCurrency`, `baseAssetAccountId`, `accountChipCounts`,
+//    `importFallbackAccountId` — `accountChipCounts` a JSON-text-encoded
+//    map, same trick as `groups.members` below) without a migration.
 //  - `transactions.photo` is a nullable TEXT column holding a base64
 //    `data:image/jpeg;base64,...` data URL, already downscaled+recompressed
 //    client-side (see src/lib/utils/image.ts) before it's ever written
 //    here — not a BLOB, to keep the same wire format (JSON string) usable
 //    across every adapter boundary (Electron's IPC, JSON backups, etc).
+//  - `transactions.tags` is a nullable JSON-text-encoded array (same trick
+//    as `groups.members`), `transactions.status` a nullable plain string —
+//    both back the CSV-import feature (see
+//    src/domains/ledger/commands/importTransactions.ts): `tags` holds
+//    labels like "imported", `status` holds "flagged" for a likely
+//    duplicate. NULL in either column means "no tags" / "not flagged".
 export const CREATE_TABLE_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS accounts (
      id    TEXT PRIMARY KEY,
@@ -38,7 +44,9 @@ export const CREATE_TABLE_STATEMENTS: string[] = [
      amount       REAL NOT NULL,
      from_account TEXT NOT NULL REFERENCES accounts(id),
      to_account   TEXT NOT NULL REFERENCES accounts(id),
-     photo        TEXT
+     photo        TEXT,
+     tags         TEXT,
+     status       TEXT
    )`,
   `CREATE TABLE IF NOT EXISTS groups (
      id      INTEGER PRIMARY KEY,

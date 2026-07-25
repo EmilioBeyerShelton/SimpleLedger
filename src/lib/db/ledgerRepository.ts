@@ -43,10 +43,12 @@ export async function createSchema(exec: SqlExecutor): Promise<void> {
   // table that already existed (e.g. a local db created before the
   // `photo` column existed) — ALTER TABLE ADD COLUMN backfills it.
   // SQLite errors if the column's already there; ignore that case.
-  try {
-    await exec.run('ALTER TABLE transactions ADD COLUMN photo TEXT');
-  } catch {
-    // already has the column
+  for (const column of ['photo', 'tags', 'status']) {
+    try {
+      await exec.run(`ALTER TABLE transactions ADD COLUMN ${column} TEXT`);
+    } catch {
+      // already has the column
+    }
   }
 }
 
@@ -55,7 +57,7 @@ export async function readLedgerData(exec: SqlExecutor): Promise<LedgerData> {
     await Promise.all([
       exec.all<AccountRow>('SELECT id, title FROM accounts'),
       exec.all<TransactionRow>(
-        'SELECT id, date, title, amount, from_account, to_account, photo FROM transactions'
+        'SELECT id, date, title, amount, from_account, to_account, photo, tags, status FROM transactions'
       ),
       exec.all<GroupRow>('SELECT id, name, members, budget FROM groups'),
       exec.all<GroupTransactionRow>('SELECT id, group_id, transaction_id FROM group_transactions'),
@@ -63,6 +65,15 @@ export async function readLedgerData(exec: SqlExecutor): Promise<LedgerData> {
       exec.all<SettingRow>('SELECT key, value FROM settings')
     ]);
 
+  // Deliberately NOT wrapped in ensureImportFallbackAccount here — this
+  // function's raw "what's actually in the DB right now" result is also
+  // how callers (e.g. WebPersistenceAdapter.loadInitial) detect a
+  // genuinely empty database to decide whether to bootstrap defaultData()
+  // at all; injecting an extra account here would make that check always
+  // see a non-empty account list and skip bootstrapping the *other*
+  // default accounts. The guarantee is applied once, at the point data
+  // actually becomes "the app's current state" — see useLedgerStore.ts's
+  // init()/connectExisting()/connectNew()/reconnect().
   return {
     accounts: rowsToAccounts(accountRows),
     transactions: rowsToTransactions(transactionRows),
@@ -88,8 +99,8 @@ export async function writeLedgerData(exec: SqlExecutor, data: LedgerData): Prom
     }
     for (const t of transactionRows) {
       await exec.run(
-        'INSERT INTO transactions (id, date, title, amount, from_account, to_account, photo) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [t.id, t.date, t.title, t.amount, t.from_account, t.to_account, t.photo]
+        'INSERT INTO transactions (id, date, title, amount, from_account, to_account, photo, tags, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [t.id, t.date, t.title, t.amount, t.from_account, t.to_account, t.photo, t.tags, t.status]
       );
     }
     for (const g of groupRows) {

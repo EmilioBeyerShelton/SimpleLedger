@@ -3,15 +3,20 @@
 // SQLite everywhere now (see ARCHITECTURE.md), and manual backups are raw
 // .sqlite3 database snapshots too, on every platform.
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useLedgerStore } from '@/store/useLedgerStore';
+import type { AccountFormPayload } from '@/types/ledger';
 import { AccountPicker } from '@/components/AccountPicker';
 import { AccountPathPicker } from '@/components/AccountPathPicker';
+import { AccountForm } from '@/components/AccountForm';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { Upload } from 'lucide-react';
 
 const PLATFORM_LABEL: Record<string, string> = {
   web: 'this browser',
@@ -20,12 +25,15 @@ const PLATFORM_LABEL: Record<string, string> = {
 };
 
 export default function SettingsPage() {
+  const navigate = useNavigate();
   const data = useLedgerStore(s => s.data)!;
   const adapter = useLedgerStore(s => s.adapter);
   const fileStatus = useLedgerStore(s => s.fileStatus);
   const setDefaultAccount = useLedgerStore(s => s.setDefaultAccount);
   const setMainCurrency = useLedgerStore(s => s.setMainCurrency);
   const setBaseAssetAccount = useLedgerStore(s => s.setBaseAssetAccount);
+  const setImportFallbackAccount = useLedgerStore(s => s.setImportFallbackAccount);
+  const saveAccount = useLedgerStore(s => s.saveAccount);
   const connectExisting = useLedgerStore(s => s.connectExisting);
   const connectNew = useLedgerStore(s => s.connectNew);
   const reconnect = useLedgerStore(s => s.reconnect);
@@ -37,6 +45,18 @@ export default function SettingsPage() {
   const uploadInput = useRef<HTMLInputElement>(null);
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [addFallbackAccount, setAddFallbackAccount] = useState(false);
+
+  function handleAddFallbackAccountSave(payload: AccountFormPayload) {
+    const result = saveAccount(payload);
+    if (!result.ok) {
+      alert(result.error);
+      return;
+    }
+    setImportFallbackAccount(payload.id);
+    setAddFallbackAccount(false);
+    toast('Account added.');
+  }
 
   const platform = adapter?.platform ?? 'web';
   const placeLabel = PLATFORM_LABEL[platform] ?? 'this device';
@@ -95,6 +115,24 @@ export default function SettingsPage() {
 
         <Card>
           <CardHeader>
+            <CardTitle className="text-base">Import transactions</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground">
+              Bring in transactions from a bank's CSV export — map its columns, then review and
+              confirm before anything's saved.
+            </p>
+            <div>
+              <Button size="sm" variant="outline" onClick={() => navigate('/import')}>
+                <Upload className="mr-1.5 h-4 w-4" />
+                Import from CSV…
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle className="text-base">Amounts</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -124,6 +162,25 @@ export default function SettingsPage() {
                 clearLabel="No base account"
               />
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Imported transaction fallback account</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground">
+              Where a CSV-imported row lands when it doesn't have a mapped "to account" column and
+              no existing transaction's title is similar enough to guess from.
+            </p>
+            <AccountPicker
+              accounts={data.accounts}
+              value={data.settings.importFallbackAccountId ?? null}
+              onChange={setImportFallbackAccount}
+              placeholder="Type or pick an account"
+              onAddNew={() => setAddFallbackAccount(true)}
+            />
           </CardContent>
         </Card>
 
@@ -291,6 +348,20 @@ export default function SettingsPage() {
         confirmVariant="destructive"
         onConfirm={handleClearData}
       />
+
+      <Dialog open={addFallbackAccount} onOpenChange={setAddFallbackAccount}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add account</DialogTitle>
+          </DialogHeader>
+          <AccountForm
+            accounts={data.accounts}
+            isDefault={false}
+            onSave={handleAddFallbackAccountSave}
+            onCancel={() => setAddFallbackAccount(false)}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

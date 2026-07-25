@@ -31,6 +31,7 @@ import { createSettingsCommands } from '@/domains/settings';
 import { getPersistenceAdapter } from '@/lib/persistence';
 import type { PersistenceAdapter, FileLinkStatus } from '@/lib/persistence/types';
 import { normalize, defaultData } from '@/lib/persistence/normalize';
+import { ensureImportFallbackAccount } from '@/lib/db/mapping';
 
 type LedgerCommands = ReturnType<typeof createLedgerCommands>;
 type BudgetingCommands = ReturnType<typeof createBudgetingCommands>;
@@ -98,7 +99,14 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
         initPromise = (async () => {
           const adapter = await getPersistenceAdapter();
           const { data, fileStatus } = await adapter.loadInitial();
-          set({ data, fileStatus, adapter, loading: false });
+          // ensureImportFallbackAccount is the one place every adapter's
+          // raw loaded data gets the "import fallback account actually
+          // exists" guarantee applied (see its own comment in
+          // lib/db/mapping.ts) — deliberately not inside readLedgerData()
+          // itself, since WebPersistenceAdapter/CapacitorPersistenceAdapter
+          // use that function's raw result to detect a genuinely empty
+          // database and bootstrap defaultData() instead.
+          set({ data: ensureImportFallbackAccount(data), fileStatus, adapter, loading: false });
         })();
       }
       return initPromise;
@@ -122,21 +130,24 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
     connectExisting: async () => {
       const { adapter } = get();
       const result = await adapter?.connectExisting();
-      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      if (result)
+        set({ data: ensureImportFallbackAccount(result.data), fileStatus: result.fileStatus });
       else if (adapter) set({ fileStatus: adapter.getFileStatus() });
     },
 
     connectNew: async () => {
       const { adapter } = get();
       const result = await adapter?.connectNew();
-      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      if (result)
+        set({ data: ensureImportFallbackAccount(result.data), fileStatus: result.fileStatus });
       else if (adapter) set({ fileStatus: adapter.getFileStatus() });
     },
 
     reconnect: async () => {
       const { adapter } = get();
       const result = await adapter?.reconnect();
-      if (result) set({ data: result.data, fileStatus: result.fileStatus });
+      if (result)
+        set({ data: ensureImportFallbackAccount(result.data), fileStatus: result.fileStatus });
       else if (adapter) set({ fileStatus: adapter.getFileStatus() });
     },
 

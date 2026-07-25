@@ -2,13 +2,17 @@
 // the original js/store.js. Runs on every load, from every adapter, so
 // old exports (even pre-React ones with the legacy numeric account ids or
 // inline groupId/splits on transactions) keep working.
-import type { LedgerData } from '@/types/ledger';
+import type { LedgerData, TransactionStatus } from '@/types/ledger';
+import { DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID, ensureImportFallbackAccount } from '@/lib/db/mapping';
+
+export { DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID };
 
 export function defaultData(): LedgerData {
   return {
     accounts: [
       { id: 'assets.bank_accounts.checkings', title: 'checkings' },
-      { id: 'expenses', title: 'expenses' }
+      { id: 'expenses', title: 'expenses' },
+      { id: DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID, title: 'Imported' }
     ],
     transactions: [],
     groups: [],
@@ -19,7 +23,8 @@ export function defaultData(): LedgerData {
       isDemoData: false,
       mainCurrency: '€',
       baseAssetAccountId: null,
-      accountChipCounts: {}
+      accountChipCounts: {},
+      importFallbackAccountId: DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID
     }
   };
 }
@@ -32,6 +37,16 @@ function sanitizeAccountChipCounts(raw: unknown): Record<string, number> {
     if (key && Number.isFinite(n) && n > 0) out[key] = n;
   }
   return out;
+}
+
+function sanitizeTags(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const tags = [...new Set(raw.map(t => String(t || '').trim()).filter(Boolean))];
+  return tags.length ? tags : undefined;
+}
+
+function sanitizeStatus(raw: unknown): TransactionStatus | undefined {
+  return raw === 'flagged' ? 'flagged' : undefined;
 }
 
 function slugify(s: unknown): string {
@@ -96,6 +111,8 @@ export function normalize(parsed: unknown): LedgerData {
           from: mapAccountRef(t.from),
           to: mapAccountRef(t.to),
           photo: typeof t.photo === 'string' && t.photo ? t.photo : null,
+          tags: sanitizeTags(t.tags),
+          status: sanitizeStatus(t.status),
           legacyGroupId: t.groupId != null && t.groupId !== '' ? Number(t.groupId) : null,
           legacySplits: Array.isArray(t.splits)
             ? t.splits.map((s: any) => ({
@@ -181,8 +198,23 @@ export function normalize(parsed: unknown): LedgerData {
       typeof settingsIn.baseAssetAccountId === 'string' && settingsIn.baseAssetAccountId
         ? mapAccountRef(settingsIn.baseAssetAccountId)
         : base.settings.baseAssetAccountId,
-    accountChipCounts: sanitizeAccountChipCounts(settingsIn.accountChipCounts)
+    accountChipCounts: sanitizeAccountChipCounts(settingsIn.accountChipCounts),
+    importFallbackAccountId:
+      typeof settingsIn.importFallbackAccountId === 'string' && settingsIn.importFallbackAccountId
+        ? mapAccountRef(settingsIn.importFallbackAccountId)!
+        : DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID
   };
 
-  return { accounts, transactions, groups, groupTransactions, settings };
+  // ensureImportFallbackAccount (see lib/db/mapping.ts) guarantees
+  // `settings.importFallbackAccountId` actually exists in `accounts` — a
+  // restored/legacy dataset that predates this feature, or that points it
+  // somewhere new, gets that account conjured up here, once, so every
+  // downstream reader can treat it as always resolvable.
+  return ensureImportFallbackAccount({
+    accounts,
+    transactions,
+    groups,
+    groupTransactions,
+    settings
+  });
 }

@@ -90,7 +90,9 @@ const CREATE_TABLE_STATEMENTS = [
      amount       REAL NOT NULL,
      from_account TEXT NOT NULL REFERENCES accounts(id),
      to_account   TEXT NOT NULL REFERENCES accounts(id),
-     photo        TEXT
+     photo        TEXT,
+     tags         TEXT,
+     status       TEXT
    )`,
   `CREATE TABLE IF NOT EXISTS groups (
      id      INTEGER PRIMARY KEY,
@@ -122,12 +124,32 @@ const CREATE_TABLE_STATEMENTS = [
 
 const TABLES_IN_DELETE_ORDER = ['splits', 'group_transactions', 'groups', 'transactions', 'accounts', 'settings'];
 
+// Mirrors src/lib/db/mapping.ts's DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID — keep
+// both in sync. The renderer's normalize() (called right after this
+// process hands JSON back over IPC — see electron.ts) is what actually
+// guarantees the account exists in `accounts`; this constant only needs to
+// match so the settings default read here lines up with what normalize()
+// expects.
+const DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID = 'expenses.imported_expense';
+
 function safeParseMembers(raw) {
   try {
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.map(String) : [];
   } catch {
     return [];
+  }
+}
+
+function safeParseTags(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const tags = parsed.map(String).filter(Boolean);
+    return tags.length ? tags : null;
+  } catch {
+    return null;
   }
 }
 
@@ -157,6 +179,8 @@ function openDb(filePath) {
   // backfill it; SQLite errors if the column's already there, which this
   // just ignores.
   try { db.exec('ALTER TABLE transactions ADD COLUMN photo TEXT'); } catch {}
+  try { db.exec('ALTER TABLE transactions ADD COLUMN tags TEXT'); } catch {}
+  try { db.exec('ALTER TABLE transactions ADD COLUMN status TEXT'); } catch {}
   return db;
 }
 
@@ -165,10 +189,11 @@ function readLedgerDataFromDb(filePath) {
   try {
     const accounts = db.prepare('SELECT id, title FROM accounts').all();
     const transactionRows = db
-      .prepare('SELECT id, date, title, amount, from_account, to_account, photo FROM transactions')
+      .prepare('SELECT id, date, title, amount, from_account, to_account, photo, tags, status FROM transactions')
       .all();
     const transactions = transactionRows.map(t => ({
-      id: t.id, date: t.date, title: t.title, amount: t.amount, from: t.from_account, to: t.to_account, photo: t.photo ?? null
+      id: t.id, date: t.date, title: t.title, amount: t.amount, from: t.from_account, to: t.to_account, photo: t.photo ?? null,
+      tags: safeParseTags(t.tags), status: t.status === 'flagged' ? 'flagged' : undefined
     }));
     const groupRows = db.prepare('SELECT id, name, members, budget FROM groups').all();
     const groups = groupRows.map(g => ({ id: g.id, name: g.name, members: safeParseMembers(g.members), budget: g.budget }));
@@ -195,7 +220,8 @@ function readLedgerDataFromDb(filePath) {
       isDemoData: settingsByKey.get('isDemoData') === '1',
       mainCurrency: settingsByKey.get('mainCurrency') || '€',
       baseAssetAccountId: settingsByKey.has('baseAssetAccountId') ? settingsByKey.get('baseAssetAccountId') : null,
-      accountChipCounts: safeParseAccountChipCounts(settingsByKey.get('accountChipCounts'))
+      accountChipCounts: safeParseAccountChipCounts(settingsByKey.get('accountChipCounts')),
+      importFallbackAccountId: settingsByKey.get('importFallbackAccountId') || DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID
     };
 
     return { accounts, transactions, groups, groupTransactions, settings };
@@ -209,7 +235,7 @@ function writeLedgerDataToDb(filePath, data) {
   try {
     const insertAccount = db.prepare('INSERT INTO accounts (id, title) VALUES (?, ?)');
     const insertTx = db.prepare(
-      'INSERT INTO transactions (id, date, title, amount, from_account, to_account, photo) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO transactions (id, date, title, amount, from_account, to_account, photo, tags, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     const insertGroup = db.prepare('INSERT INTO groups (id, name, members, budget) VALUES (?, ?, ?, ?)');
     const insertGt = db.prepare('INSERT INTO group_transactions (id, group_id, transaction_id) VALUES (?, ?, ?)');
@@ -219,7 +245,10 @@ function writeLedgerDataToDb(filePath, data) {
     const runFullReplace = db.transaction(d => {
       for (const table of TABLES_IN_DELETE_ORDER) db.prepare(`DELETE FROM ${table}`).run();
       (d.accounts || []).forEach(a => insertAccount.run(a.id, a.title));
-      (d.transactions || []).forEach(t => insertTx.run(t.id, t.date, t.title, t.amount, t.from, t.to, t.photo ?? null));
+      (d.transactions || []).forEach(t => insertTx.run(
+        t.id, t.date, t.title, t.amount, t.from, t.to, t.photo ?? null,
+        t.tags && t.tags.length ? JSON.stringify(t.tags) : null, t.status ?? null
+      ));
       (d.groups || []).forEach(g => insertGroup.run(g.id, g.name, JSON.stringify(g.members || []), g.budget ?? null));
       (d.groupTransactions || []).forEach(gt => {
         insertGt.run(gt.id, gt.groupId, gt.transactionId);
@@ -231,6 +260,7 @@ function writeLedgerDataToDb(filePath, data) {
       insertSetting.run('mainCurrency', (d.settings && d.settings.mainCurrency) || '€');
       insertSetting.run('baseAssetAccountId', (d.settings && d.settings.baseAssetAccountId) ?? null);
       insertSetting.run('accountChipCounts', JSON.stringify((d.settings && d.settings.accountChipCounts) || {}));
+      insertSetting.run('importFallbackAccountId', (d.settings && d.settings.importFallbackAccountId) || DEFAULT_IMPORT_FALLBACK_ACCOUNT_ID);
     });
     runFullReplace(data);
   } finally {
