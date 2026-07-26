@@ -108,6 +108,19 @@ export interface PersistenceAdapter {
   /** Forget the linked file (local data is untouched). */
   disconnect(): Promise<void>;
 
+  /** Whether the always-on local store (rule: never the linked file — see
+   * `persistLocal`) is actually durable across a reload on this platform.
+   * Always `true` on iOS/macOS. On web this can be `false`: the SQLite
+   * OPFS VFS needs browser APIs (`FileSystemFileHandle.createSyncAccessHandle`,
+   * `navigator.storage.getDirectory`) that are missing on non-secure
+   * origins, older Firefox/Safari, and — notably — Safari Private
+   * Browsing, which exposes none of them. `WebPersistenceAdapter` falls
+   * back to an in-memory database in that case so the app stays usable,
+   * and this reports that fallback so the UI can warn the user instead of
+   * silently losing their session's changes on reload. Only meaningful
+   * after `loadInitial()` has resolved. */
+  isStoragePersistent(): boolean;
+
   /** Manual backup: save a timestamped .sqlite3 database snapshot (download /
    * share sheet). Unlike `writeLinkedFile`, this is a one-shot export the
    * user explicitly triggers, not something kept in sync on every save. */

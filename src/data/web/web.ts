@@ -120,7 +120,7 @@ class SqliteWorkerClient {
     });
   }
 
-  init(): Promise<void> {
+  init(): Promise<{ persistent: boolean }> {
     return this.call('init');
   }
   run(sql: string, params: unknown[] = []): Promise<void> {
@@ -160,6 +160,10 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
 
   private client!: SqliteWorkerClient;
   private exec!: SqlExecutor;
+  // Set from the worker's 'init' response — see webSqlite.worker.ts's
+  // file-level comment for why this can be false (OPFS unavailable, so
+  // the worker fell back to an in-memory MEMFS db for the session).
+  private persistent = true;
 
   private fileHandle: FSFileHandle | null = null;
   private status: FileLinkStatus = {
@@ -174,10 +178,15 @@ export class WebPersistenceAdapter implements PersistenceAdapter {
     return this.status;
   }
 
+  isStoragePersistent(): boolean {
+    return this.persistent;
+  }
+
   private async openDb(): Promise<void> {
     this.client = new SqliteWorkerClient();
     this.exec = makeExecutor(this.client);
-    await this.client.init();
+    const { persistent } = await this.client.init();
+    this.persistent = persistent;
     await runMigrations(this.exec, loadBundledMigrations());
   }
 

@@ -50,6 +50,12 @@ export class ElectronPersistenceAdapter implements PersistenceAdapter {
     return this.status;
   }
 
+  // better-sqlite3 on a real filesystem — always durable, no OPFS-style
+  // fallback to reason about here.
+  isStoragePersistent(): boolean {
+    return true;
+  }
+
   async persistLocal(data: PersistedLedgerData, previous?: PersistedLedgerData): Promise<void> {
     const res = await bridge().dbWrite(
       undefined,

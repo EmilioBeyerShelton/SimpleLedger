@@ -95,6 +95,12 @@ export class CapacitorPersistenceAdapter implements PersistenceAdapter {
     return this.status;
   }
 
+  // Native SQLite via the plugin — always durable, no OPFS-style fallback
+  // to reason about here.
+  isStoragePersistent(): boolean {
+    return true;
+  }
+
   private async openDb(): Promise<void> {
     const alreadyOpen = (await this.sqlite.isConnection(DB_NAME, false)).result;
     this.db = alreadyOpen

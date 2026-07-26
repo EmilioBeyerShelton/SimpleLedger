@@ -56,6 +56,15 @@ interface LedgerState {
   loading: boolean;
   fileStatus: FileLinkStatus;
   adapter: PersistenceAdapter | null;
+  /** False once init() has confirmed the always-on local store won't
+   * survive a reload (see PersistenceAdapter.isStoragePersistent() — on
+   * web this happens when the browser lacks working OPFS support and the
+   * adapter fell back to an in-memory database for the session). */
+  storagePersistent: boolean;
+  /** Set if init() itself failed outright (couldn't open *any* store, not
+   * even the in-memory fallback) — distinct from storagePersistent, which
+   * is about durability, not availability. */
+  initError: string | null;
 
   init: () => Promise<void>;
 
@@ -118,24 +127,48 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
     loading: true,
     fileStatus: { supported: false, linked: false, name: null, needsReconnect: false, error: null },
     adapter: null,
+    storagePersistent: true,
+    initError: null,
 
     init: () => {
       if (!initPromise) {
         initPromise = (async () => {
-          const adapter = await getPersistenceAdapter();
-          const { data, fileStatus } = await adapter.loadInitial();
-          // ensureImportFallbackAccount is the one place every adapter's
-          // raw loaded data gets the "import fallback account actually
-          // exists" guarantee applied (see its own comment in
-          // data/dataGuards.ts) — deliberately not inside readLedgerData()
-          // itself, since WebPersistenceAdapter/CapacitorPersistenceAdapter
-          // use that function's raw result to detect a genuinely empty
-          // database and bootstrap defaultData() instead. Applied here, on
-          // the Data Domain's own `PersistedLedgerData`, *before*
-          // `toBusinessLedgerData` converts it into this store's `LedgerData`
-          // — Business only ever sees the already-guaranteed-valid shape.
-          const businessData = toBusinessLedgerData(ensureImportFallbackAccount(data));
-          set({ data: businessData, fileStatus, adapter, loading: false });
+          try {
+            const adapter = await getPersistenceAdapter();
+            const { data, fileStatus } = await adapter.loadInitial();
+            // ensureImportFallbackAccount is the one place every adapter's
+            // raw loaded data gets the "import fallback account actually
+            // exists" guarantee applied (see its own comment in
+            // data/dataGuards.ts) — deliberately not inside readLedgerData()
+            // itself, since WebPersistenceAdapter/CapacitorPersistenceAdapter
+            // use that function's raw result to detect a genuinely empty
+            // database and bootstrap defaultData() instead. Applied here, on
+            // the Data Domain's own `PersistedLedgerData`, *before*
+            // `toBusinessLedgerData` converts it into this store's `LedgerData`
+            // — Business only ever sees the already-guaranteed-valid shape.
+            const businessData = toBusinessLedgerData(ensureImportFallbackAccount(data));
+            set({
+              data: businessData,
+              fileStatus,
+              adapter,
+              loading: false,
+              storagePersistent: adapter.isStoragePersistent()
+            });
+          } catch (err: any) {
+            // Belt-and-suspenders: WebPersistenceAdapter already falls back
+            // to an in-memory database rather than letting loadInitial()
+            // reject (see webSqlite.worker.ts), so this shouldn't normally
+            // fire even on browsers missing OPFS support. But leaving it
+            // uncaught turned any failure here into an unhandled promise
+            // rejection with the app stuck on the loading screen forever —
+            // this is the difference between that and a message the user
+            // can actually see.
+            console.error('Failed to initialize storage', err);
+            set({
+              loading: false,
+              initError: err?.message || 'Could not start up local storage.'
+            });
+          }
         })();
       }
       return initPromise;
