@@ -164,10 +164,18 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
             // this is the difference between that and a message the user
             // can actually see.
             console.error('Failed to initialize storage', err);
-            set({
-              loading: false,
-              initError: err?.message || 'Could not start up local storage.'
-            });
+            // Queries that fail inside readLedgerData() surface here as a
+            // drizzle-orm DrizzleQueryError, whose own .message is just
+            // "Failed query: <sql>\nparams: <params>" — the actually useful
+            // detail (why the query failed: no such table, disk I/O error,
+            // etc.) is on .cause. Prefer that when present so the message
+            // shown is diagnosable instead of a repeat of the SQL text.
+            const cause = err?.cause;
+            const message =
+              (cause && (cause.message || String(cause))) ||
+              err?.message ||
+              'Could not start up local storage.';
+            set({ loading: false, initError: message });
           }
         })();
       }
